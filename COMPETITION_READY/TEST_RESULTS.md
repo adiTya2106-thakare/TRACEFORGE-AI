@@ -1,6 +1,6 @@
-# TRACEFORGE AI — Automated Test Results
+# TRACEFORGE AI — Automated & Live Verification Results
 
-All tests listed below were actually executed in this workspace after code changes.
+All tests and probes listed below were actually executed in this workspace on the final codebase.
 
 ---
 
@@ -10,27 +10,20 @@ Command:
 ```powershell
 backend\.venv\Scripts\python.exe -m pytest backend\tests -v
 ```
+Result: **14 passed, 0 failed** (`48.46s`)
 
-Result: **12 passed, 0 failed** (24.89s)
-
-| Test | Coverage | Outcome |
-| :--- | :--- | :--- |
-| `test_gemini_synthesis_success_and_error_fallback` | Official Google Gemini SDK adapter, evidence grounding, key non-exposure, error/missing-key deterministic fallback | PASSED |
-| `test_tradingview_webhook_endpoint_and_health_secret_safety` | `POST /api/webhooks/tradingview` duplicate correlation & zero secret exposure in `/api/health` | PASSED |
-| `test_websocket_event_stream_receives_connected_and_ping_pong` | `WS /ws/events` live connection & heartbeat | PASSED |
-| `test_health_endpoint` | `/api/health` & read-only `SAFETY_POLICY` | PASSED |
-| `test_demo_load_and_reset` | Idempotent demo loading (9 traces) + reset + reload | PASSED |
-| `test_ingest_creates_trace_sanitizes_secrets_and_correlates_duplicate_webhook` | Trace creation, `event_id` idempotency, SHA-256 webhook correlation, secret redaction | PASSED |
-| `test_replay_patterns_and_reports` | Replay counterfactual, L2 thin book, pattern aggregation, JSON/HTML/PDF binary export, human-review propagation | PASSED |
-| `test_custom_simulation_idempotency_toggle_and_validation` | Scenario Lab `idempotency=False` (`DOUBLE_EXECUTED`) vs `True` (`SUCCESS`), HTTP 422 validation | PASSED |
-| `test_slippage_scenario_and_settings_and_adapters` | Slippage fault detection, persistent `PUT /api/settings`, TradingView adapter ingestion | PASSED |
-| `test_all_six_scenarios_investigated_accurately` | Deterministic classification & deviation points across scenarios | PASSED |
-| `test_timeline_detects_out_of_order_timestamps_without_fabricating` | `OUT_OF_ORDER_TIMESTAMP`, `MISSING_EXPECTED_EVENT`, `MISSING_TERMINAL_OUTCOME` warnings | PASSED |
-| `test_traces_filter_sort_pagination_and_incidents` | Trace pagination, filters, search, incident detail, 404 handling | PASSED |
+- `backend/tests/test_delta_and_integrations.py` (2 passed): TradingView `external_webhook` vs `local_test` distinction, secret/64KB bounds, 7-panel integrations diagnostics, live Delta Exchange India REST/WS probes.
+- `backend/tests/test_gemini_ws_webhook.py` (3 passed): Gemini evidence grounding + fallback when errored, webhook endpoint safety, `/ws/events` live ping/pong.
+- `backend/tests/test_health_and_demo.py` (2 passed): `/api/health` safety lock, idempotent `/api/demo/load`, `/api/demo/reset`.
+- `backend/tests/test_ingestion_and_correlation.py` (1 passed): Trace creation, payload hashing, secret redaction, duplicate webhook correlation.
+- `backend/tests/test_replay_patterns_reports.py` (1 passed): Counterfactual replay determinism, patterns, JSON/HTML/PDF binary exports.
+- `backend/tests/test_simulator_settings_adapters.py` (2 passed): Custom Scenario Lab idempotency toggle, validation (HTTP 422), slippage, settings persistence.
+- `backend/tests/test_timeline_and_investigator.py` (2 passed): 6-scenario classification accuracy, out-of-order timestamp/missing event warnings.
+- `backend/tests/test_traces_and_incidents.py` (1 passed): Filtering, sorting, pagination, incident routing.
 
 ---
 
-## 2. Frontend Component Tests (`vitest` + Testing Library) & Production Build
+## 2. Frontend Component Tests (`vitest`) & Production Build
 
 Commands:
 ```powershell
@@ -38,34 +31,40 @@ cd frontend
 npm test
 npm run build
 ```
+Result: **7 passed, 0 failed** (`6.46s`) | **`tsc -b && vite build` exited with code 0** (`9.46s`, 2,089 modules)
 
-Result: **5 passed, 0 failed** | **`tsc -b && vite build` exited with code 0**
-
-- Immediate investigation detail update on incident-card click (`InvestigationsPage`)
-- Traces table rendering, search input, and filter controls (`TracesPage`)
-- Timeline branching path rendering (`2 Branching Paths` + `DEVIATION POINT`) & API error state (`TimelineExplorerPage`, `InvestigationsPage`)
-- Replay playback controls & `Step +1` progression (`ReplayLabPage`)
-- Report PDF & JSON export download links (`ReportsPage`)
+- `LandingPage` hero & CTA rendering
+- `InvestigationsListPage -> InvestigationDetailPage` interactive evidence reference highlighting & `Re-run Investigator`
+- `TimelineExplorerPage` signature SVG execution reconstruction graph & branching indicator
+- `ReplayLabPage` step-forward playback & counterfactual comparison
+- `ScenarioLabPage` custom execution simulation submission
+- `MarketsPage` live snapshot display & `IntegrationsPage` local TradingView alert test
+- `TracesPage` explorer & `ReportsPage` PDF/JSON export links
 
 ---
 
-## 3. End-to-End Browser Acceptance Test (Playwright + Headless Microsoft Edge)
+## 3. Full Live Stack & Gemini Integration (`verify_live_stack.py`)
 
 Command:
 ```powershell
-backend\.venv\Scripts\python.exe backend\scripts\e2e_playwright.py
+backend\.venv\Scripts\python.exe backend\scripts\verify_live_stack.py
 ```
+Result: **Exit code 0**
 
-Result: **`status: "PASSED"`** | **`console_errors: []`** | **`page_errors: []`** | **`failed_api_requests: []`**
+- Gemini direct API ping (`gemini-3.5-flash-lite`): **`GEMINI_CONNECTED_OK`**
+- Phantom Double-Execution live Gemini analysis (`GEMINI_EVIDENCE_GROUNDED`) citing exact events `evt_ph_03` and `evt_ph_10` and orders `ord_sim_btc_101` / `ord_sim_btc_102`
+- Custom Scenario simulation dynamic Gemini diagnosis (`trc_delta_sim_24940df5`)
+- `/ws/events` live WebSocket `CONNECTED`, `PONG`, and real-time `EVENT_INGESTED` push
+- All **21 REST API endpoints + `/docs`** returned HTTP **200**
 
-Verified live flows in headless Microsoft Edge (`1440x900` desktop & `390x844` mobile):
-1. Overview dashboard + live Backend (`API OK`), Database (`DB OK`), WebSocket (`WS Live`), and AI Engine status indicators + idempotent demo load
-2. Forensic Investigation console + evidence separation + instant incident-card switching
-3. Unified Trace detail displaying both simulated order IDs (`ord_sim_btc_101`, `ord_sim_btc_102`) & webhook deliveries
-4. Execution Timeline with `2 Branching Paths` visual diagram & deviation point
-5. Replay Lab playback controls, counterfactual comparison (`30s` idempotency), and synthetic L2 order book
-6. Forensic report viewer + real PDF download (`trc_delta_phantom01_report.pdf`)
-7. Pattern Intelligence cross-trace aggregation
-8. Custom Scenario Lab simulation (`trc_delta_sim_0aca6411`): dynamic investigation (`DUPLICATE EXECUTION`), real PDF download, and browser refresh persistence
-9. Settings, read-only guardrails & live `POST /api/webhooks/tradingview` ingestion
-10. Mobile responsive viewport (`390x844`) incident selection
+---
+
+## 4. Browser End-to-End Acceptance & Screenshots (`e2e_playwright.py`)
+
+Executed against live FastAPI (`127.0.0.1:8000`) and Vite (`127.0.0.1:5173`) using headless Microsoft Edge (`1440x900` desktop + `390x844` mobile), verifying:
+
+- All **15 frontend routes** load directly, survive page reload, and support browser history navigation
+- Zero `console_errors`, zero `page_errors`, zero `failed_api_requests`
+- Live Delta India REST & WebSocket connection test on `/app/markets`
+- Real PDF download (`trc_delta_phantom01_report.pdf`)
+- Screenshots saved in `COMPETITION_READY/screenshots/`

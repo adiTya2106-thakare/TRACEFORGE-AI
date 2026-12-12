@@ -30,6 +30,7 @@ class SafetyPolicy(BaseModel):
     sensitive_header_keys: tuple[str, ...] = (
         "authorization",
         "x-api-key",
+        "x-webhook-secret",
         "api-key",
         "api_key",
         "api_secret",
@@ -39,14 +40,22 @@ class SafetyPolicy(BaseModel):
         "token",
         "cookie",
         "gemini_api_key",
+        "delta_testnet_api_key",
+        "delta_testnet_api_secret",
     )
 
 
 SAFETY_POLICY = SafetyPolicy()
 APP_NAME = "TRACEFORGE AI"
-APP_VERSION = "2.1.0-live"
-APP_TAGLINE = "Every Trade Has a Story. Trace It."
+APP_VERSION = "3.0.0-studio"
+APP_TAGLINE = "Every trade has a story. Trace it."
 DATABASE_URL = f"sqlite:///{DB_PATH.as_posix()}"
+
+# Official Delta Exchange India endpoints (verified against docs.delta.exchange)
+DELTA_INDIA_REST_URL = "https://api.india.delta.exchange"
+DELTA_INDIA_WS_URL = "wss://socket.india.delta.exchange"
+DELTA_INDIA_PUBLIC_DOC_WS_URL = "wss://public-socket.india.delta.exchange"
+DELTA_INDIA_TESTNET_REST_URL = "https://cdn-ind.testnet.deltaex.org"
 
 # Google Gemini SDK configuration (server-side only; never exposed to browser)
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -64,3 +73,18 @@ def get_gemini_config() -> tuple[str, str]:
 def is_gemini_configured() -> bool:
     api_key, _ = get_gemini_config()
     return bool(api_key)
+
+
+def get_tradingview_webhook_secret() -> str:
+    if ENV_FILE.exists():
+        load_dotenv(dotenv_path=ENV_FILE, override=False)
+    return (os.getenv("TRADINGVIEW_WEBHOOK_SECRET") or "").strip()
+
+
+def is_delta_testnet_configured() -> bool:
+    if ENV_FILE.exists():
+        load_dotenv(dotenv_path=ENV_FILE, override=False)
+    return bool(
+        (os.getenv("DELTA_TESTNET_API_KEY") or "").strip()
+        and (os.getenv("DELTA_TESTNET_API_SECRET") or "").strip()
+    )

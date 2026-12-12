@@ -4,32 +4,20 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: {
-          main: "#080D18",
-          sidebar: "#0B1220",
-          card: "#111B2D",
-          elevated: "#172338",
-        },
-        accent: {
-          primary: "#39BDF8",
-          secondary: "#8B7CFF",
-        },
-        status: {
-          success: "#22C55E",
-          warning: "#F5B942",
-          critical: "#F05252",
-        },
-        text: {
-          main: "#F1F5F9",
-          secondary: "#94A3B8",
-        },
-        border: {
-          subtle: "#263449",
-        },
+        ivory: "#F4F1E8",
+        forest: "#243D32",
+        "deep-forest": "#172B23",
+        lime: "#D8F36A",
+        copper: "#B85436",
+        champagne: "#E8DFCD",
+        sage: "#68766D",
+        porcelain: "#FFFFFF",
+        stone: "#D9DCD2",
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", "-apple-system", "sans-serif"],
-        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        display: ["'Space Grotesk'", "system-ui", "sans-serif"],
+        sans: ["'Manrope'", "system-ui", "-apple-system", "sans-serif"],
+        mono: ["'IBM Plex Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
     },
   },

@@ -1,57 +1,38 @@
-# TRACEFORGE AI — API Documentation
+# TRACEFORGE AI — REST, WebSocket & Webhook API Reference
 
-**Base URL:** `http://127.0.0.1:8000`  
-**Swagger Interactive Docs:** `http://127.0.0.1:8000/docs`
+Base URL: `http://127.0.0.1:8000` (Swagger UI at `/docs`). Frontend Vite dev server proxies `/api/*` and `/ws/*` cleanly to `127.0.0.1:8000`.
 
----
+## Core Health, Telemetry & Settings
+- `GET /api/health` — Backend status, SQLite count, `gemini_configured`, `ai_status`, `delta_ws_state`, `delta_ws_connected`, read-only `safety_policy`
+- `GET /api/dashboard/summary` — Database-calculated metrics, severity/fault-domain distributions, recent activity, featured Phantom incident
+- `GET /api/settings` | `PUT /api/settings` — Persistent investigation mode, idempotency window, latency/slippage thresholds, judge mode
 
-## Core Endpoints
+## Unified Execution Traces & Forensic Investigations
+- `GET /api/traces` — Paginated trace search/filter/sort (`search`, `instrument`, `status`, `execution_result`, `page`, `page_size`)
+- `GET /api/traces/{trace_id}` — Correlated events, webhook deliveries, simulated orders, incidents, latest investigation
+- `POST /api/traces/ingest` — Deterministic event ingestion & secret redaction
+- `GET /api/traces/{trace_id}/timeline` — Chronology, branch graph lanes, delta timings, `first_deviation_event_id`, timestamp warnings
+- `POST /api/traces/{trace_id}/investigate` — Runs deterministic rules + optional evidence-grounded Gemini synthesis (`gemini-3.5-flash-lite`)
+- `GET /api/incidents` | `GET /api/incidents/{incident_id}` | `PATCH /api/investigations/{investigation_id}/review`
 
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/api/health` | Engine health, SQLite status, trace count, and `SAFETY_POLICY` |
-| `GET` | `/api/dashboard/summary` | Database-derived KPIs, chart series, recent traces, featured incident |
-| `GET` | `/api/traces` | Searchable, filterable, sortable, paginated execution traces |
-| `GET` | `/api/traces/{trace_id}` | Unified trace detail including events, `webhook_deliveries`, `simulated_orders`, and investigation |
-| `POST` | `/api/traces/ingest` | Idempotent event ingestion with secret redaction & SHA-256 correlation |
-| `GET` | `/api/traces/{trace_id}/timeline` | Chronological timeline nodes, branching lanes, latency deltas, and integrity warnings |
-| `POST` | `/api/traces/{trace_id}/investigate` | Executes investigation engine and updates persisted findings, replay, report, and patterns |
-| `GET` | `/api/incidents` | Filterable incident list (`category`, `severity`) |
-| `GET` | `/api/incidents/{incident_id}` | Individual incident + linked trace & investigation |
-| `PATCH` | `/api/investigations/{investigation_id}/review` | Updates human-review status (`PENDING_REVIEW`, `APPROVED`, `DISMISSED`) |
-| `GET` | `/api/replay/{trace_id}` | Deterministic original vs counterfactual replay & synthetic L2 order book |
-| `POST` | `/api/simulations/run` | Custom Scenario Lab simulation generator & dynamic forensic analysis |
-| `GET` | `/api/patterns` | Cross-trace pattern intelligence & dataset adequacy notice |
-| `GET` | `/api/reports` | List all generated forensic reports |
-| `GET` | `/api/reports/{trace_id}` | Retrieve/generate full forensic report payload |
-| `GET` | `/api/reports/{trace_id}/export?format=pdf\|json\|html` | Download binary PDF, JSON, or print-friendly HTML |
-| `POST` | `/api/demo/load?force_reload=false` | Idempotent load of the 9 canonical demo traces |
-| `DELETE` | `/api/demo/reset` | Wipe all stored telemetry tables |
-| `GET` / `PUT` | `/api/settings` | Read and persist diagnostic thresholds & Judge Demo Mode |
-| `GET` | `/api/adapters/examples` | Example payloads for TradingView & simulated Delta REST/WS adapters |
-| `POST` | `/api/webhooks/tradingview` | Local TradingView-style webhook ingestion endpoint (persists + broadcasts via WS) |
-| `WS` | `/ws/events` | Real-time WebSocket stream of newly ingested events & simulations |
-| `POST` | `/api/adapters/tradingview/ingest` | Alias TradingView webhook ingestion adapter |
-| `POST` | `/api/adapters/delta-sim/rest` | Simulated Delta-style REST event adapter |
-| `POST` | `/api/adapters/delta-sim/ws` | Simulated Delta-style WebSocket event adapter |
+## Replay, Scenario Lab, Patterns & Reports
+- `GET /api/replay/{trace_id}` — Deterministic chronological playback + counterfactual deduplication comparison + synthetic L2 orderbook
+- `POST /api/simulations/run` — Generates dynamic traces, events, investigations & replays from custom parameters
+- `GET /api/patterns` — Cross-trace anomaly aggregation and dataset adequacy notice
+- `GET /api/reports` | `GET /api/reports/{trace_id}` | `GET /api/reports/{trace_id}/export?format=pdf|json|html`
 
----
+## Delta Exchange India Public Market Telemetry
+- `GET /api/markets/products` — Live perpetuals metadata from `api.india.delta.exchange`
+- `GET /api/markets/snapshot?symbol=BTCUSD&persist=true` — Ticker, L2 depth, recent trades + offline persisted fallback
+- `GET /api/markets/candles?symbol=BTCUSD&resolution=5m&hours=4` — Historical OHLC candles
+- `GET /api/markets/stream-status` — Live WebSocket manager telemetry (`wss://socket.india.delta.exchange`)
+- `POST /api/markets/test-rest?symbol=BTCUSD` | `POST /api/markets/test-ws` — On-demand live connectivity checks
 
-## Example: Custom Simulation Request (`POST /api/simulations/run`)
+## TradingView Webhook Receiver & Integrations
+- `POST /api/webhooks/tradingview` — Validated JSON / `text/plain` webhook ingestion (64KB cap, optional `x-webhook-secret` / passphrase check)
+- `POST /api/webhooks/tradingview/test` — Local verified test ingestion tagged `source_mode="local_test"`
+- `GET /api/webhooks/tradingview/status` — Receiver counts (`external_alerts_received` vs `local_test_alerts_received`), IP/TLS requirements, history
+- `GET /api/integrations/status` | `POST /api/integrations/{integration_id}/test` — Live health for all 7 platform integrations
 
-```json
-{
-  "instrument": "BTC-PERP",
-  "side": "BUY",
-  "intended_qty": 2.0,
-  "webhook_deliveries": 2,
-  "ack_delay_ms": 2600,
-  "retry_interval_ms": 3200,
-  "auth_valid": true,
-  "rate_limit_hit": false,
-  "liquidity_profile": "DEEP",
-  "idempotency_enabled": false,
-  "idempotency_window_sec": 30,
-  "bot_id": "bot_sim_lab_01"
-}
-```
+## Live Streaming WebSocket
+- `WS /ws/events` — Emits `CONNECTED`, `PONG` (on `"ping"`), `EVENT_INGESTED`, `SIMULATION_COMPLETED`, and real-time `DELTA_MARKET_UPDATE` frames

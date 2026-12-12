@@ -1,164 +1,148 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowUpDown, ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
-import { fetchTraces, ingestSimulatedEvent } from "../api/client";
-import type { PaginatedTraces } from "../types";
+import { ArrowUpDown, ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
+import { fetchTraces, loadDemoScenarios } from "../api/client";
 import { EmptyState, ErrorState, LoadingState } from "../components/EmptyState";
 import { StatusBadge } from "../components/StatusBadge";
+import { useTraceContext } from "../context/TraceContext";
+import type { PaginatedTraces } from "../types";
 
 export const TracesPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { setSelectedTraceId, refreshChrome } = useTraceContext();
 
-  const [search, setSearch] = useState(searchParams.get("search") || "");
-  const [status, setStatus] = useState("ALL");
-  const [executionResult, setExecutionResult] = useState(
-    searchParams.get("execution_result") || "ALL"
-  );
+  const [query, setQuery] = useState(searchParams.get("q") || "");
   const [instrument, setInstrument] = useState("ALL");
-  const [botId, setBotId] = useState("ALL");
-  const [sortBy, setSortBy] = useState("started_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [status, setStatus] = useState("ALL");
+  const [resultFilter, setResultFilter] = useState("ALL");
+  const [sortOrder, setSortOrder] = useState<"newest" | "oldest" | "events_desc">("newest");
   const [page, setPage] = useState(1);
-
   const [data, setData] = useState<PaginatedTraces | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [ingestOpen, setIngestOpen] = useState(false);
-  const [ingestBot, setIngestBot] = useState("bot_delta_btc_01");
-  const [ingestInst, setIngestInst] = useState("BTC-PERP");
-  const [ingestType, setIngestType] = useState("WEBHOOK_RECEIVED");
-  const [ingestSide, setIngestSide] = useState("BUY");
-  const [ingestQty, setIngestQty] = useState("2");
-  const [ingestStatus, setIngestStatus] = useState("SUCCESS");
-  const [ingestSigId, setIngestSigId] = useState("sig_tv_sim_custom");
-  const [ingesting, setIngesting] = useState(false);
+  useEffect(() => {
+    const q = searchParams.get("q");
+    if (q !== null) setQuery(q);
+  }, [searchParams]);
 
-  const load = async () => {
+  const loadTraces = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await fetchTraces({
-        search: search || undefined,
-        status,
-        execution_result: executionResult,
-        instrument,
-        bot_id: botId,
-        sort_by: sortBy,
-        sort_dir: sortDir,
+        search: query.trim() || undefined,
+        instrument: instrument !== "ALL" ? instrument : undefined,
+        status: status !== "ALL" ? status : undefined,
+        execution_result: resultFilter !== "ALL" ? resultFilter : undefined,
         page,
-        page_size: 10,
+        page_size: 12,
       });
       setData(res);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to load execution traces.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to fetch traces");
     } finally {
       setLoading(false);
     }
-  };
+  }, [query, instrument, status, resultFilter, page]);
 
   useEffect(() => {
-    load();
-    const handler = () => load();
+    loadTraces();
+    const handler = () => loadTraces();
     window.addEventListener("traceforge:refresh", handler);
     return () => window.removeEventListener("traceforge:refresh", handler);
-  }, [status, executionResult, instrument, botId, sortBy, sortDir, page]);
+  }, [loadTraces]);
 
-  const toggleSort = (col: string) => {
-    if (sortBy === col) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortBy(col);
-      setSortDir("desc");
-    }
+  const handleLoadDemo = async () => {
+    await loadDemoScenarios(false);
+    await refreshChrome();
+    loadTraces();
   };
 
-  const handleIngest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIngesting(true);
-    try {
-      const qtyNum = parseFloat(ingestQty) || 1;
-      const res = await ingestSimulatedEvent({
-        event_type: ingestType,
-        bot_id: ingestBot,
-        instrument: ingestInst,
-        expected_side: ingestSide,
-        expected_qty: qtyNum,
-        source: ingestType.includes("WEBHOOK") ? "WebhookGateway" : "AlgoBot",
-        status: ingestStatus,
-        correlation_info: { signal_id: ingestSigId },
-        payload: {
-          signal_id: ingestSigId,
-          side: ingestSide,
-          qty: qtyNum,
-          instrument: ingestInst,
-        },
-        evidence_summary: `Simulated UI ingestion: ${ingestType} (${ingestSide} ${qtyNum} ${ingestInst})`,
-      });
-      setIngestOpen(false);
-      window.dispatchEvent(new CustomEvent("traceforge:refresh"));
-      navigate(`/traces/${res.trace_id}`);
-    } finally {
-      setIngesting(false);
+  const sortedItems = [...(data?.items || [])].sort((a, b) => {
+    if (sortOrder === "oldest") {
+      return a.started_at.localeCompare(b.started_at);
     }
-  };
+    if (sortOrder === "events_desc") {
+      return b.event_count - a.event_count;
+    }
+    return b.started_at.localeCompare(a.started_at);
+  });
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 border-b border-[#D9DCD2] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#F1F5F9]">
-            Execution Traces
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B85436]">
+            Module 01 · Unified Execution Registry
+          </div>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-[#172B23]">
+            Execution Trace Explorer
           </h1>
-          <p className="mt-1 text-sm text-[#94A3B8]">
-            Unified `trc_delta_*` execution records correlating signals, webhooks, auth, rate limits, and fills.
+          <p className="mt-1 text-sm text-[#68766D]">
+            Search, filter, and sort deterministic execution traces stored in SQLite. Click any
+            trace to inspect correlated events and simulated orders.
           </p>
         </div>
         <button
-          onClick={() => setIngestOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#39BDF8] px-3.5 py-1.5 text-sm font-semibold text-[#080D18] hover:bg-[#5ecbfa]"
+          type="button"
+          onClick={loadTraces}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9DCD2] bg-white px-3.5 py-2 text-xs font-medium text-[#172B23] hover:bg-[#E8DFCD]"
         >
-          <Plus className="h-4 w-4" />
-          <span>Ingest Simulated Event</span>
+          <RefreshCw className="h-3.5 w-3.5" />
+          Refresh Registry
         </button>
       </div>
 
-      {/* Filters Bar */}
-      <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#263449] bg-[#111B2D] p-3.5 md:grid-cols-6">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setPage(1);
-            load();
-          }}
-          className="relative md:col-span-2"
-        >
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+      {/* Filter Bar */}
+      <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#D9DCD2] bg-white p-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="relative lg:col-span-2">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#68766D]" />
           <input
             type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter trace ID, instrument, bot..."
-            className="w-full rounded-md border border-[#263449] bg-[#0B1220] py-1.5 pl-9 pr-3 text-sm text-[#F1F5F9] focus:border-[#39BDF8] focus:outline-none"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search trace ID, bot ID, strategy..."
+            className="w-full rounded-lg border border-[#D9DCD2] bg-[#F4F1E8]/60 py-2 pl-9 pr-3 text-xs text-[#172B23] focus:border-[#243D32] focus:outline-none"
           />
-        </form>
+        </div>
 
         <select
-          value={executionResult}
+          value={instrument}
           onChange={(e) => {
-            setExecutionResult(e.target.value);
+            setInstrument(e.target.value);
             setPage(1);
           }}
-          className="rounded-md border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-sm text-[#F1F5F9]"
+          aria-label="Filter by instrument"
+          className="rounded-lg border border-[#D9DCD2] bg-[#F4F1E8]/60 px-3 py-2 text-xs text-[#172B23] focus:border-[#243D32] focus:outline-none"
+        >
+          <option value="ALL">All Instruments</option>
+          <option value="BTC-PERP">BTC-PERP</option>
+          <option value="ETH-PERP">ETH-PERP</option>
+          <option value="SOL-PERP">SOL-PERP</option>
+          <option value="BTC-OPT-SIM">BTC-OPT-SIM</option>
+        </select>
+
+        <select
+          value={resultFilter}
+          onChange={(e) => {
+            setResultFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by outcome"
+          className="rounded-lg border border-[#D9DCD2] bg-[#F4F1E8]/60 px-3 py-2 text-xs text-[#172B23] focus:border-[#243D32] focus:outline-none"
         >
           <option value="ALL">All Outcomes</option>
-          <option value="DOUBLE_EXECUTED">DOUBLE_EXECUTED</option>
-          <option value="REJECTED_AUTH">REJECTED_AUTH</option>
-          <option value="REJECTED_RATE_LIMIT">REJECTED_RATE_LIMIT</option>
-          <option value="DELAYED_ACK">DELAYED_ACK</option>
-          <option value="PARTIAL_FILL">PARTIAL_FILL</option>
-          <option value="UNEXPECTED_SLIPPAGE">UNEXPECTED_SLIPPAGE</option>
+          <option value="DOUBLE_EXECUTED">DOUBLE EXECUTED</option>
+          <option value="REJECTED_AUTH">REJECTED AUTH</option>
+          <option value="REJECTED_RATE_LIMIT">REJECTED RATE LIMIT</option>
+          <option value="DELAYED_ACK">DELAYED ACK</option>
+          <option value="PARTIAL_FILL">PARTIAL FILL</option>
+          <option value="SLIPPAGE_ANOMALY">SLIPPAGE ANOMALY</option>
           <option value="SUCCESS">SUCCESS</option>
         </select>
 
@@ -168,120 +152,106 @@ export const TracesPage: React.FC = () => {
             setStatus(e.target.value);
             setPage(1);
           }}
-          className="rounded-md border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-sm text-[#F1F5F9]"
+          aria-label="Filter by trace status"
+          className="rounded-lg border border-[#D9DCD2] bg-[#F4F1E8]/60 px-3 py-2 text-xs text-[#172B23] focus:border-[#243D32] focus:outline-none"
         >
           <option value="ALL">All Statuses</option>
-          <option value="OPEN_INCIDENT">OPEN_INCIDENT</option>
-          <option value="HEALTHY">HEALTHY</option>
-          <option value="ACTIVE">ACTIVE</option>
+          <option value="OPEN_INCIDENT">Open Incident</option>
+          <option value="INVESTIGATED">Investigated</option>
+          <option value="HEALTHY">Healthy</option>
         </select>
 
-        <select
-          value={instrument}
-          onChange={(e) => {
-            setInstrument(e.target.value);
-            setPage(1);
-          }}
-          className="rounded-md border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-sm text-[#F1F5F9]"
+        <button
+          type="button"
+          onClick={() =>
+            setSortOrder((prev) =>
+              prev === "newest" ? "oldest" : prev === "oldest" ? "events_desc" : "newest"
+            )
+          }
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#D9DCD2] bg-[#F4F1E8] px-3 py-2 font-mono text-xs font-medium text-[#172B23] hover:bg-[#E8DFCD]"
         >
-          <option value="ALL">All Instruments</option>
-          <option value="BTC-PERP">BTC-PERP</option>
-          <option value="ETH-PERP">ETH-PERP</option>
-          <option value="SOL-PERP">SOL-PERP</option>
-        </select>
-
-        <select
-          value={botId}
-          onChange={(e) => {
-            setBotId(e.target.value);
-            setPage(1);
-          }}
-          className="rounded-md border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-sm text-[#F1F5F9]"
-        >
-          <option value="ALL">All Bots</option>
-          <option value="bot_delta_btc_01">bot_delta_btc_01</option>
-          <option value="bot_delta_eth_02">bot_delta_eth_02</option>
-          <option value="bot_delta_sol_03">bot_delta_sol_03</option>
-          <option value="bot_delta_opt_04">bot_delta_opt_04</option>
-        </select>
+          <ArrowUpDown className="h-3.5 w-3.5" />
+          {sortOrder === "newest"
+            ? "Sort: Newest"
+            : sortOrder === "oldest"
+              ? "Sort: Oldest"
+              : "Sort: Events ↓"}
+        </button>
       </div>
 
       {loading ? (
-        <LoadingState />
+        <LoadingState message="Querying execution traces..." />
       ) : error ? (
-        <ErrorState message={error} onRetry={load} />
-      ) : !data || data.items.length === 0 ? (
+        <ErrorState message={error} onRetry={loadTraces} />
+      ) : !data || sortedItems.length === 0 ? (
         <EmptyState
           title="No Matching Execution Traces"
-          description="Try clearing your filters or load the demo scenarios from the Overview page."
-          actionLabel="Clear Filters"
-          onAction={() => {
-            setSearch("");
-            setStatus("ALL");
-            setExecutionResult("ALL");
-            setInstrument("ALL");
-            setBotId("ALL");
-            setPage(1);
-          }}
+          description="Try clearing search filters or load the pre-built Delta AlgoHub demo traces."
+          actionLabel="Load Demo Scenarios"
+          onAction={handleLoadDemo}
         />
       ) : (
-        <div className="rounded-lg border border-[#263449] bg-[#111B2D] overflow-hidden">
+        <div className="rounded-2xl border border-[#D9DCD2] bg-white overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#263449] bg-[#0B1220] text-[#94A3B8] uppercase tracking-wider">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-[#F4F1E8] font-mono text-[11px] uppercase tracking-wider text-[#68766D]">
                 <tr>
-                  <th className="px-4 py-3">
-                    <button onClick={() => toggleSort("trace_id")} className="inline-flex items-center gap-1 hover:text-[#F1F5F9]">
-                      Trace ID <ArrowUpDown className="h-3 w-3" />
-                    </button>
-                  </th>
-                  <th className="px-4 py-3">
-                    <button onClick={() => toggleSort("instrument")} className="inline-flex items-center gap-1 hover:text-[#F1F5F9]">
-                      Instrument <ArrowUpDown className="h-3 w-3" />
-                    </button>
-                  </th>
-                  <th className="px-4 py-3">Bot ID</th>
-                  <th className="px-4 py-3">Expected vs Observed</th>
-                  <th className="px-4 py-3">Events</th>
-                  <th className="px-4 py-3">
-                    <button onClick={() => toggleSort("execution_result")} className="inline-flex items-center gap-1 hover:text-[#F1F5F9]">
-                      Result <ArrowUpDown className="h-3 w-3" />
-                    </button>
-                  </th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">
-                    <button onClick={() => toggleSort("started_at")} className="inline-flex items-center gap-1 hover:text-[#F1F5F9]">
-                      Started (UTC) <ArrowUpDown className="h-3 w-3" />
-                    </button>
-                  </th>
+                  <th className="px-5 py-3">Trace ID</th>
+                  <th className="px-5 py-3">Instrument</th>
+                  <th className="px-5 py-3">Bot ID</th>
+                  <th className="px-5 py-3">Intended vs Observed</th>
+                  <th className="px-5 py-3">Orders</th>
+                  <th className="px-5 py-3">Events</th>
+                  <th className="px-5 py-3">Outcome</th>
+                  <th className="px-5 py-3">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#263449]">
-                {data.items.map((t) => (
+              <tbody className="divide-y divide-[#E8DFCD]">
+                {sortedItems.map((trace) => (
                   <tr
-                    key={t.trace_id}
-                    onClick={() => navigate(`/traces/${t.trace_id}`)}
-                    className="cursor-pointer hover:bg-[#172338]/70 transition-colors"
+                    key={trace.trace_id}
+                    onClick={() => {
+                      setSelectedTraceId(trace.trace_id);
+                      navigate(`/app/traces/${encodeURIComponent(trace.trace_id)}`);
+                    }}
+                    className="cursor-pointer transition-colors hover:bg-[#F4F1E8]/75"
                   >
-                    <td className="px-4 py-3 font-mono font-medium text-[#39BDF8]">{t.trace_id}</td>
-                    <td className="px-4 py-3 font-medium text-[#F1F5F9]">{t.instrument}</td>
-                    <td className="px-4 py-3 font-mono text-[#94A3B8]">{t.bot_id}</td>
-                    <td className="px-4 py-3 font-mono">
-                      <span className="text-[#94A3B8]">{t.expected_side} {t.expected_qty}</span>
-                      <span className="mx-1.5 text-[#94A3B8]">→</span>
-                      <span className={t.observed_qty !== t.expected_qty ? "text-[#F05252] font-semibold" : "text-[#22C55E]"}>
-                        {t.observed_qty} ({t.observed_order_count} ord)
+                    <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[#243D32]">
+                      {trace.trace_id}
+                      <div className="mt-0.5 text-[11px] font-sans font-normal text-[#68766D]">
+                        {trace.strategy_name}
+                      </div>
+                    </td>
+                    <td className="px-5 py-3.5 font-mono text-xs text-[#172B23]">
+                      {trace.instrument}
+                    </td>
+                    <td className="px-5 py-3.5 font-mono text-xs text-[#68766D]">
+                      {trace.bot_id}
+                    </td>
+                    <td className="px-5 py-3.5 font-mono text-xs">
+                      <span className="text-[#243D32]">{trace.expected_qty}</span>
+                      <span className="mx-1 text-[#68766D]">/</span>
+                      <span
+                        className={
+                          trace.observed_qty !== trace.expected_qty
+                            ? "font-bold text-[#B85436]"
+                            : "text-[#172B23]"
+                        }
+                      >
+                        {trace.observed_qty}
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-mono text-[#F1F5F9]">{t.event_count}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge value={t.execution_result} />
+                    <td className="px-5 py-3.5 font-mono text-xs text-[#172B23]">
+                      {trace.observed_order_count}
                     </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge value={t.status} />
+                    <td className="px-5 py-3.5 font-mono text-xs text-[#68766D]">
+                      {trace.event_count}
                     </td>
-                    <td className="px-4 py-3 font-mono text-[#94A3B8]">
-                      {new Date(t.started_at).toISOString().replace("T", " ").slice(0, 19)}
+                    <td className="px-5 py-3.5">
+                      <StatusBadge value={trace.execution_result} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <StatusBadge value={trace.status} />
                     </td>
                   </tr>
                 ))}
@@ -289,145 +259,28 @@ export const TracesPage: React.FC = () => {
             </table>
           </div>
 
-          {/* Pagination */}
-          <div className="flex items-center justify-between border-t border-[#263449] bg-[#0B1220] px-4 py-2.5 text-xs text-[#94A3B8]">
+          <div className="flex items-center justify-between border-t border-[#D9DCD2] bg-[#F4F1E8]/50 px-5 py-3 text-xs text-[#68766D]">
             <span>
-              Showing page {data.page} of {data.total_pages} ({data.total} total traces)
+              Page {data.page} of {data.total_pages} · {data.total} total traces
             </span>
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 rounded border border-[#263449] bg-[#111B2D] px-2.5 py-1 text-[#F1F5F9] disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#D9DCD2] bg-white px-2.5 py-1 text-xs text-[#172B23] hover:bg-[#E8DFCD] disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" /> Prev
               </button>
               <button
+                type="button"
                 disabled={page >= data.total_pages}
                 onClick={() => setPage((p) => p + 1)}
-                className="inline-flex items-center gap-1 rounded border border-[#263449] bg-[#111B2D] px-2.5 py-1 text-[#F1F5F9] disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#D9DCD2] bg-white px-2.5 py-1 text-xs text-[#172B23] hover:bg-[#E8DFCD] disabled:opacity-40"
               >
                 Next <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Simulated Event Ingest Modal */}
-      {ingestOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-lg border border-[#263449] bg-[#111B2D] p-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#263449] pb-3">
-              <div>
-                <h3 className="text-base font-semibold text-[#F1F5F9]">
-                  Ingest Simulated Execution Event
-                </h3>
-                <p className="text-xs text-[#94A3B8]">
-                  Tests deterministic correlation (signal_id & SHA-256 payload digest). Read-only sandbox.
-                </p>
-              </div>
-              <button
-                onClick={() => setIngestOpen(false)}
-                className="rounded p-1 text-[#94A3B8] hover:text-[#F1F5F9]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleIngest} className="mt-4 space-y-3 text-sm">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-[#94A3B8] mb-1">Event Type</label>
-                  <select
-                    value={ingestType}
-                    onChange={(e) => setIngestType(e.target.value)}
-                    className="w-full rounded border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-[#F1F5F9]"
-                  >
-                    <option value="WEBHOOK_RECEIVED">WEBHOOK_RECEIVED</option>
-                    <option value="SIGNAL_RECEIVED">SIGNAL_RECEIVED</option>
-                    <option value="AUTH_CHECK">AUTH_CHECK</option>
-                    <option value="RATE_LIMIT_CHECK">RATE_LIMIT_CHECK</option>
-                    <option value="ORDER_SUBMITTED">ORDER_SUBMITTED</option>
-                    <option value="ORDER_FILLED">ORDER_FILLED</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-[#94A3B8] mb-1">Status</label>
-                  <select
-                    value={ingestStatus}
-                    onChange={(e) => setIngestStatus(e.target.value)}
-                    className="w-full rounded border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-[#F1F5F9]"
-                  >
-                    <option value="SUCCESS">SUCCESS</option>
-                    <option value="DUPLICATE">DUPLICATE</option>
-                    <option value="ERROR">ERROR</option>
-                    <option value="DELAYED">DELAYED</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-[#94A3B8] mb-1">Instrument</label>
-                  <input
-                    value={ingestInst}
-                    onChange={(e) => setIngestInst(e.target.value)}
-                    className="w-full rounded border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-[#F1F5F9]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[#94A3B8] mb-1">Bot ID</label>
-                  <input
-                    value={ingestBot}
-                    onChange={(e) => setIngestBot(e.target.value)}
-                    className="w-full rounded border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-[#F1F5F9]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[#94A3B8] mb-1">Side / Qty</label>
-                  <div className="flex gap-2">
-                    <select
-                      value={ingestSide}
-                      onChange={(e) => setIngestSide(e.target.value)}
-                      className="rounded border border-[#263449] bg-[#0B1220] px-2 py-1.5 text-[#F1F5F9]"
-                    >
-                      <option value="BUY">BUY</option>
-                      <option value="SELL">SELL</option>
-                    </select>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={ingestQty}
-                      onChange={(e) => setIngestQty(e.target.value)}
-                      className="w-full rounded border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 text-[#F1F5F9]"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs text-[#94A3B8] mb-1">Correlation Signal ID</label>
-                  <input
-                    value={ingestSigId}
-                    onChange={(e) => setIngestSigId(e.target.value)}
-                    className="w-full rounded border border-[#263449] bg-[#0B1220] px-2.5 py-1.5 font-mono text-xs text-[#F1F5F9]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#263449]">
-                <button
-                  type="button"
-                  onClick={() => setIngestOpen(false)}
-                  className="rounded border border-[#263449] bg-[#172338] px-3.5 py-1.5 text-sm text-[#F1F5F9]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={ingesting}
-                  className="rounded bg-[#39BDF8] px-4 py-1.5 text-sm font-semibold text-[#080D18] disabled:opacity-50"
-                >
-                  {ingesting ? "Ingesting..." : "Ingest & Correlate"}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

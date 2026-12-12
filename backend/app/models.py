@@ -332,3 +332,58 @@ class AppSettings(Base):
     slippage_warning_bps = Column(Float, nullable=False, default=25.0)
     judge_demo_mode = Column(Boolean, nullable=False, default=False)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class MarketSnapshot(Base):
+    __tablename__ = "market_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    snapshot_id = Column(String(64), unique=True, nullable=False, index=True)
+    symbol = Column(String(32), nullable=False, index=True)
+    source_env = Column(String(64), nullable=False, default="delta_india_live")
+    last_price = Column(Float, nullable=True)
+    mark_price = Column(Float, nullable=True)
+    price_change_24h_pct = Column(Float, nullable=True)
+    best_bid = Column(Float, nullable=True)
+    best_ask = Column(Float, nullable=True)
+    spread = Column(Float, nullable=True)
+    volume_24h = Column(Float, nullable=True)
+    bids_json = Column(JSON, nullable=False, default=list)
+    asks_json = Column(JSON, nullable=False, default=list)
+    recent_trades_json = Column(JSON, nullable=False, default=list)
+    latency_ms = Column(Float, nullable=True)
+    exchange_timestamp = Column(String(64), nullable=True)
+    is_live = Column(Boolean, nullable=False, default=True)
+    captured_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class TradingViewAlertLog(Base):
+    __tablename__ = "tv_alert_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    alert_id = Column(String(64), unique=True, nullable=False, index=True)
+    trace_id = Column(String(64), nullable=True, index=True)
+    signal_id = Column(String(64), nullable=True, index=True)
+    symbol = Column(String(32), nullable=False)
+    action = Column(String(16), nullable=False)
+    qty = Column(Float, nullable=False, default=1.0)
+    price = Column(Float, nullable=True)
+    source_mode = Column(String(32), nullable=False, default="local_test")
+    source_ip = Column(String(64), nullable=True)
+    validation_status = Column(String(32), nullable=False, default="ACCEPTED")
+    error_detail = Column(Text, nullable=True)
+    sanitized_payload = Column(JSON, nullable=False, default=dict)
+    received_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class IntegrationEventLog(Base):
+    __tablename__ = "integration_event_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    log_id = Column(String(64), unique=True, nullable=False, index=True)
+    integration_name = Column(String(64), nullable=False, index=True)
+    status = Column(String(32), nullable=False)
+    latency_ms = Column(Float, nullable=True)
+    message = Column(Text, nullable=False)
+    detail = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

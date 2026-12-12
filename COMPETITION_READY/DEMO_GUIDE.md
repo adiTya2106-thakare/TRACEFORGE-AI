@@ -1,34 +1,25 @@
-# TRACEFORGE AI — 5-Minute Live Demonstration Script
+# TRACEFORGE AI — Competition Demonstration Guide (12 Stages)
 
-Use the built-in **Judge Demo** bar (top-right button in the header) or follow this exact 5-minute flow at **http://127.0.0.1:5173**:
+**Product Title:** TRACEFORGE AI — The Black Box Intelligence System for Algo Trading  
+**Design Identity:** Forensic Intelligence Studio (`#F4F1E8` Warm Ivory / `#243D32` Forest Green / `#D8F36A` Electric Lime / `#B85436` Burnt Copper)  
+**Selected AlgoHub Features:** Trading Bot (TradingView webhooks) & APIs (REST + WebSocket)  
+**Safety Guarantee:** Strictly Read-Only Diagnostic Layer · Zero live order placement.
 
 ---
 
-### Minute 0:00 – 0:45 | Problem & Execution Intelligence Overview
-1. Open **Overview** (`/`). Point out live SQLite KPI cards (traces, incidents, duplicate alerts, auth failures, rate limits), fault-domain and severity charts, and the **Featured Critical Incident: Phantom Double-Execution on BTC-PERP**.
-2. Explain the Round 1 problem: TradingView signals, webhook retries, auth checks, rate limits, and exchange fills live in fragmented logs.
+## Live 5-Minute Walkthrough Sequence (`/app/demo`)
 
-### Minute 0:45 – 2:00 | Flagship Scenario: Phantom Double-Execution Forensics
-1. Click **Open Forensic Investigation**.
-2. Highlight **Expected** (`BUY 2 BTC-PERP`, 1 order) vs **Observed** (`4 BTC-PERP`, 2 orders: `ord_sim_btc_101` & `ord_sim_btc_102`).
-3. Show **Evidence Separation**: `OBSERVED FACT` (identical SHA-256 payload digests on `evt_ph_03` and `evt_ph_10`), `RULE-BASED FINDING`, `RULE SYNTHESIS`, and `SIMULATED COUNTERFACTUAL`, alongside **Explainable Evidence Strength (`STRONG_CORROBORATED`)** and **Alternative Explanations Considered**.
+Open `http://127.0.0.1:5173/` or click **Launch Judge Demo** (`/app/demo`):
 
-### Minute 2:00 – 2:45 | Timeline Reconstruction & Branching Execution Flow
-1. Click **Timeline** (`trc_delta_phantom01`).
-2. Show the **Visual Execution Flow Diagram** splitting into `Main Execution Lane` and `Branch: retry-branch-1`.
-3. Point out the **Latency Warning** (`2,600 ms` ACK delay on `evt_ph_09`) and expand `evt_ph_10` to show redacted credentials (`"[REDACTED_SENSITIVE]"`).
-
-### Minute 2:45 – 3:30 | Deterministic Replay & Counterfactual Proof
-1. Click **Replay** (`trc_delta_phantom01`).
-2. Step through or click **Start Replay** to compare **Original Recorded Execution** (`4 BTC-PERP`) side-by-side with **Counterfactual: 30s Idempotency Policy Enabled** (`2 BTC-PERP`, `2.0 BTC-PERP` excess exposure prevented).
-3. Briefly switch the trace selector to `trc_delta_partial05` to show the **Simulated L2 Order-Book Snapshot** under `THIN_TOP_OF_BOOK` liquidity.
-
-### Minute 3:30 – 4:15 | Live Custom Scenario Lab (Beyond Predefined Demos)
-1. Click the **Custom Scenario Lab** tab.
-2. Run a simulation with `2 webhook deliveries` and `Idempotency OFF` → produces `DOUBLE_EXECUTED`.
-3. Toggle **Idempotency Protection Enabled ON** and click **Run Simulation** → produces `SUCCESS` (duplicate suppressed), proving dynamic backend calculation and SQLite persistence.
-
-### Minute 4:15 – 5:00 | Forensic PDF Report, Pattern Intelligence & Safety
-1. Open **Reports** (`trc_delta_phantom01`) and click **Download PDF** to show the audit-ready ReportLab PDF export.
-2. Open **Pattern Intelligence** to show recurring retries, HTTP 429 bursts, auth drift, and slippage across bots.
-3. Open **Settings** to show the strict `READ-ONLY` safety guardrails and **Reset Demo Data** button for the next judge.
+1. **Product Landing Page (`/`)**: Introduce *"Every trade has a story. Trace it."* Show the interactive SVG signal reconstruction fork and the six forensic modules.
+2. **Intelligence Overview (`/app`)**: Show SQLite-backed KPIs, clickable charts, and the featured Phantom Double-Execution dossier. Click **Load Demo Scenarios** (idempotent loading).
+3. **Integrations Centre (`/app/integrations`)**: Show all 7 live panels (`Delta Exchange India Public REST`, `Delta Exchange India Public WebSocket`, `TradingView Webhook Receiver`, `Gemini AI`, `SQLite`, `App Live Event WS`, `Delta India Testnet`).
+4. **Live Market Intelligence (`/app/markets`)**: Click **Test Delta Connection** to show real public REST + WebSocket prices, spreads, L2 depth, and recent trades from Delta Exchange India (`api.india.delta.exchange` & `socket.india.delta.exchange`). Mention **Simulate Offline Mode** fallback for unreliable conference Wi-Fi.
+5. **TradingView Webhook Integration (`/app/integrations`)**: Copy the JSON alert template and click **Send Local Test Alert** (strictly tagged `local_test` vs `external_webhook`) to create a real trace in SQLite.
+6. **Phantom Double-Execution Dossier (`/app/investigations/trc_delta_phantom01`)**: Show Intended `2 BTC-PERP` vs Observed `4 BTC-PERP` exposure, identical SHA-256 hashes (`evt_ph_03`, `evt_ph_10`), and click interactive evidence items to highlight the matching stored event.
+7. **Signature Execution Reconstruction Graph (`/app/timeline/trc_delta_phantom01`)**: Inspect the Burnt Copper retry branch diverging from the verified Forest Green execution spine; zoom and select the delayed `EXCHANGE_ACK` deviation node.
+8. **Evidence-Grounded Gemini Explanation**: Click **Re-run Investigator** on `/app/investigations/trc_delta_phantom01` to run live Gemini synthesis (`gemini-3.5-flash-lite`) strictly referencing stored event IDs.
+9. **Deterministic Counterfactual Replay (`/app/replay/trc_delta_phantom01`)**: Step forward through playback comparing Observed (`4 BTC`, 2 orders) against Simulated Counterfactual (`2 BTC`, 1 order prevented excess `+2 BTC`) alongside the simulated L2 book.
+10. **Interactive Scenario Lab (`/app/scenario-lab`)**: Run a retry simulation with `Idempotency Enabled` OFF vs ON to prove the backend dynamically eliminates duplicate orders.
+11. **Recurring Pattern Intelligence (`/app/patterns`)**: Click detected cross-trace patterns to jump directly to affected traces.
+12. **Forensic Report Centre (`/app/reports/trc_delta_phantom01`)**: Preview and download the audit-ready **PDF**, **JSON**, or printable **HTML** report.

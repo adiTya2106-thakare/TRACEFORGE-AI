@@ -1,229 +1,254 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Info, Radar, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Radar, RefreshCw } from "lucide-react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { fetchPatterns } from "../api/client";
-import type { PatternIntelligence } from "../types";
+import { fetchPatterns, loadDemoScenarios } from "../api/client";
 import { EmptyState, ErrorState, LoadingState } from "../components/EmptyState";
 import { StatusBadge } from "../components/StatusBadge";
-
-const PATTERN_TO_CATEGORY: Record<string, string> = {
-  REPEATED_WEBHOOK_RETRY: "DUPLICATE_EXECUTION",
-  DUPLICATE_ORDER_SUBMISSION: "DUPLICATE_EXECUTION",
-  AUTH_FAILURE: "AUTH",
-  RATE_LIMIT_REJECTION: "EXCHANGE",
-  DELAYED_ACK: "NETWORK",
-  PARTIAL_FILL: "LIQUIDITY",
-  UNEXPECTED_SLIPPAGE: "SLIPPAGE",
-};
+import { useTraceContext } from "../context/TraceContext";
+import type { PatternIntelligence } from "../types";
 
 export const PatternIntelligencePage: React.FC = () => {
   const navigate = useNavigate();
+  const { setSelectedTraceId, refreshChrome } = useTraceContext();
   const [data, setData] = useState<PatternIntelligence | null>(null);
+  const [selectedPatternId, setSelectedPatternId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const loadPatterns = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await fetchPatterns();
       setData(res);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to load pattern intelligence.");
+      if (res.patterns.length > 0) {
+        setSelectedPatternId((prev) => prev || res.patterns[0].pattern_id);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load pattern intelligence");
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    load();
   }, []);
 
-  if (loading) return <LoadingState message="Analyzing recurring execution patterns..." />;
-  if (error) return <ErrorState message={error} onRetry={load} />;
+  useEffect(() => {
+    loadPatterns();
+    const handler = () => loadPatterns();
+    window.addEventListener("traceforge:refresh", handler);
+    return () => window.removeEventListener("traceforge:refresh", handler);
+  }, [loadPatterns]);
+
+  if (loading) return <LoadingState message="Aggregating recurring patterns across traces..." />;
+  if (error) return <ErrorState message={error} onRetry={loadPatterns} />;
   if (!data || data.total_traces_analyzed === 0) {
     return (
       <EmptyState
-        title="Insufficient Data for Pattern Intelligence"
-        description="Load demo scenarios or ingest execution traces to identify recurring anomalies across bots."
-        actionLabel="Go to Overview"
-        onAction={() => navigate("/")}
+        title="No Execution Patterns Computed Yet"
+        description="Load demo incidents or run Scenario Lab simulations to detect cross-trace anomalies."
+        actionLabel="Load Demo Scenarios"
+        onAction={async () => {
+          await loadDemoScenarios(false);
+          await refreshChrome();
+          loadPatterns();
+        }}
       />
     );
   }
 
+  const activePattern =
+    data.patterns.find((p) => p.pattern_id === selectedPatternId) || data.patterns[0] || null;
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#F1F5F9]">
-          Recurring Pattern Intelligence
-        </h1>
-        <p className="mt-1 text-sm text-[#94A3B8]">
-          Cross-trace aggregation identifying repeated retries, duplicate orders, auth drift, rate limits, slippage, and partial fills.
-        </p>
+      <div className="flex flex-col gap-3 border-b border-[#D9DCD2] pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B85436]">
+            Module 06 · Cross-Trace Systemic Analysis
+          </div>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-[#172B23]">
+            Recurring Pattern Intelligence
+          </h1>
+          <p className="mt-1 text-sm text-[#68766D]">
+            Every pattern count, frequency chart, and bot breakdown is calculated strictly from
+            stored incidents in SQLite.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={loadPatterns}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9DCD2] bg-white px-3.5 py-2 text-xs font-medium text-[#172B23] hover:bg-[#E8DFCD]"
+        >
+          <RefreshCw className="h-3.5 w-3.5" /> Recompute Patterns
+        </button>
       </div>
 
-      <div className="flex items-start gap-2.5 rounded-lg border border-[#39BDF8]/30 bg-[#39BDF8]/5 p-4 text-xs text-[#F1F5F9]">
-        <Info className="h-4 w-4 shrink-0 text-[#39BDF8] mt-0.5" />
+      {/* Adequacy Note */}
+      <div className="flex items-start gap-2.5 rounded-xl border border-[#D9DCD2] bg-[#E8DFCD] px-4 py-3 text-xs text-[#172B23]">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#8F5A10]" />
         <div>
-          <span className="font-semibold text-[#39BDF8]">Dataset Scope Notice: </span>
+          <strong>Dataset Adequacy ({data.total_traces_analyzed} traces · {data.total_incidents_analyzed} incidents):</strong>{" "}
           {data.dataset_adequacy_note}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        {data.category_counts.map((c) => (
-          <div
-            key={c.category}
-            onClick={() => navigate(`/investigations?category=${encodeURIComponent(c.category)}`)}
-            className="cursor-pointer rounded-lg border border-[#263449] bg-[#111B2D] p-3.5 hover:border-[#39BDF8]/50"
-          >
-            <StatusBadge value={c.category} />
-            <div className="mt-2 text-2xl font-semibold font-mono text-[#F1F5F9]">{c.count}</div>
-            <div className="text-[11px] text-[#94A3B8]">Click to inspect incidents</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-4">
-          <h3 className="text-sm font-semibold text-[#F1F5F9]">Pattern Frequency Across Traces</h3>
-          <p className="text-xs text-[#94A3B8]">Count of traces exhibiting each deterministic pattern</p>
+      {/* Charts */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="rounded-2xl border border-[#D9DCD2] bg-white p-6">
+          <h3 className="font-display text-base font-bold text-[#172B23]">
+            Incident Frequency by Category
+          </h3>
           <div className="mt-4 h-60">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.patterns}>
-                <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="pattern_type" stroke="#94A3B8" fontSize={10} />
-                <YAxis stroke="#94A3B8" fontSize={11} allowDecimals={false} />
+              <BarChart data={data.category_counts}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E8DFCD" />
+                <XAxis dataKey="category" stroke="#68766D" fontSize={11} />
+                <YAxis stroke="#68766D" fontSize={11} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#172338",
-                    borderColor: "#263449",
-                    color: "#F1F5F9",
-                    fontSize: "12px",
+                    backgroundColor: "#FFFFFF",
+                    borderColor: "#D9DCD2",
+                    color: "#172B23",
+                    borderRadius: 8,
                   }}
                 />
-                <Bar dataKey="affected_trace_count" fill="#8B7CFF" radius={[4, 4, 0, 0]} name="Affected Traces" />
+                <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                  {data.category_counts.map((c, idx) => (
+                    <Cell
+                      key={c.category}
+                      fill={idx === 0 ? "#B85436" : idx === 1 ? "#243D32" : "#68766D"}
+                    />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-4">
-          <h3 className="text-sm font-semibold text-[#F1F5F9]">Affected Bot Workflows</h3>
-          <p className="text-xs text-[#94A3B8]">Execution traces vs incidents grouped by Bot ID</p>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#263449] text-[#94A3B8] uppercase">
-                <tr>
-                  <th className="py-2">Bot ID</th>
-                  <th className="py-2">Total Traces</th>
-                  <th className="py-2">Incidents</th>
-                  <th className="py-2">Incident Rate</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#263449]">
-                {data.bot_breakdown.map((b) => {
-                  const rate = b.traces ? Math.round((b.incidents / b.traces) * 100) : 0;
-                  return (
-                    <tr
-                      key={b.bot_id}
-                      onClick={() => navigate(`/traces?bot_id=${encodeURIComponent(b.bot_id)}`)}
-                      className="cursor-pointer hover:bg-[#172338]/60"
-                    >
-                      <td className="py-2.5 font-mono text-[#39BDF8]">{b.bot_id}</td>
-                      <td className="py-2.5 font-mono text-[#F1F5F9]">{b.traces}</td>
-                      <td className="py-2.5 font-mono text-[#F05252]">{b.incidents}</td>
-                      <td className="py-2.5 font-mono text-[#94A3B8]">{rate}%</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <div className="rounded-2xl border border-[#D9DCD2] bg-white p-6">
+          <h3 className="font-display text-base font-bold text-[#172B23]">
+            Bot Reliability Breakdown
+          </h3>
+          <div className="mt-4 space-y-2.5">
+            {data.bot_breakdown.map((b) => (
+              <div
+                key={b.bot_id}
+                className="flex items-center justify-between rounded-xl border border-[#E8DFCD] bg-[#F4F1E8]/70 px-4 py-2.5 text-xs"
+              >
+                <span className="font-mono font-semibold text-[#172B23]">{b.bot_id}</span>
+                <div className="flex items-center gap-3 font-mono">
+                  <span className="text-[#68766D]">{b.traces} traces</span>
+                  <span className="rounded bg-[#B85436]/12 px-2 py-0.5 font-semibold text-[#8F3A20]">
+                    {b.incidents} incidents
+                  </span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      <div className="space-y-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[#F1F5F9]">
-          <Radar className="h-4 w-4 text-[#39BDF8]" />
-          <span>Detected Recurring Patterns ({data.patterns.length})</span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* Pattern Cards + Associated Trace Drill-down */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-6 space-y-3">
           {data.patterns.map((p) => {
-            const cat = PATTERN_TO_CATEGORY[p.pattern_type];
+            const active = activePattern?.pattern_id === p.pattern_id;
             return (
-              <div key={p.pattern_id} className="rounded-lg border border-[#263449] bg-[#111B2D] p-4 space-y-3">
+              <button
+                key={p.pattern_id}
+                type="button"
+                onClick={() => setSelectedPatternId(p.pattern_id)}
+                className={`w-full rounded-2xl border p-5 text-left transition-all ${
+                  active
+                    ? "border-[#243D32] bg-[#D8F36A]/25 ring-1 ring-[#243D32]"
+                    : "border-[#D9DCD2] bg-white hover:border-[#243D32]/60"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <StatusBadge value={p.severity} />
-                    <button
-                      onClick={() =>
-                        navigate(cat ? `/investigations?category=${cat}` : "/investigations")
-                      }
-                      className="text-left text-sm font-semibold text-[#F1F5F9] hover:text-[#39BDF8]"
-                    >
-                      {p.title}
-                    </button>
-                  </div>
-                  <span className="rounded border border-[#263449] bg-[#172338] px-2 py-0.5 font-mono text-xs text-[#39BDF8]">
-                    {p.affected_trace_count} trace(s)
+                  <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#243D32]">
+                    <Radar className="h-3.5 w-3.5" />
+                    {p.affected_trace_count} affected traces
                   </span>
+                  <StatusBadge value={p.severity} />
                 </div>
-
-                <p className="text-xs text-[#94A3B8] leading-relaxed">{p.description}</p>
-
-                <div className="flex flex-wrap gap-4 font-mono text-[11px] text-[#94A3B8]">
-                  <span>
-                    First Observed:{" "}
-                    {p.first_observed_at ? new Date(p.first_observed_at).toISOString().slice(0, 19) + "Z" : "—"}
-                  </span>
-                  <span>
-                    Most Recent:{" "}
-                    {p.most_recent_at ? new Date(p.most_recent_at).toISOString().slice(0, 19) + "Z" : "—"}
-                  </span>
-                </div>
-
-                <div className="text-[11px] text-[#F5B942]">{p.evidence_note}</div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-[#94A3B8]">Traces:</span>
-                  {p.affected_trace_ids.map((tid) => (
-                    <button
-                      key={tid}
-                      onClick={() => navigate(`/traces/${tid}`)}
-                      className="rounded border border-[#263449] bg-[#0B1220] px-2 py-0.5 font-mono text-[11px] text-[#39BDF8] hover:border-[#39BDF8]"
-                    >
-                      {tid}
-                    </button>
-                  ))}
-                  {cat && (
-                    <button
-                      onClick={() => navigate(`/investigations?category=${cat}`)}
-                      className="ml-auto text-[11px] font-medium text-[#8B7CFF] hover:underline"
-                    >
-                      View Related Incidents →
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-start gap-2 rounded border border-[#263449] bg-[#0B1220] p-2.5 text-xs text-[#F1F5F9]">
-                  <ShieldAlert className="h-4 w-4 shrink-0 text-[#F5B942] mt-0.5" />
-                  <span>{p.recommendation}</span>
-                </div>
-              </div>
+                <h3 className="mt-2 font-display text-base font-bold text-[#172B23]">{p.title}</h3>
+                <p className="mt-1 text-xs text-[#68766D]">{p.description}</p>
+              </button>
             );
           })}
+        </div>
+
+        <div className="lg:col-span-6">
+          {activePattern && (
+            <div className="sticky top-20 rounded-2xl border border-[#243D32] bg-white p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E8DFCD] pb-3">
+                <div>
+                  <div className="font-mono text-[10px] uppercase text-[#B85436]">
+                    Pattern Drill-Down
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-[#172B23]">
+                    {activePattern.title}
+                  </h3>
+                </div>
+                <StatusBadge value={activePattern.severity} />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-lg bg-[#F4F1E8] p-3">
+                  <div className="font-mono text-[10px] uppercase text-[#68766D]">
+                    First Observed
+                  </div>
+                  <div className="mt-1 font-mono text-[#172B23]">
+                    {activePattern.first_observed_at || "—"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#F4F1E8] p-3">
+                  <div className="font-mono text-[10px] uppercase text-[#68766D]">Most Recent</div>
+                  <div className="mt-1 font-mono text-[#172B23]">
+                    {activePattern.most_recent_at || "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#243D32] p-4 text-xs text-[#F4F1E8]">
+                <div className="font-mono text-[10px] uppercase text-[#D8F36A]">
+                  Recommended Preventive Action
+                </div>
+                <p className="mt-1 leading-relaxed">{activePattern.recommendation}</p>
+              </div>
+
+              <div>
+                <div className="font-mono text-[10px] uppercase text-[#68766D] mb-2">
+                  Associated Execution Traces (Click to inspect)
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {activePattern.affected_trace_ids.map((tid) => (
+                    <button
+                      key={tid}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTraceId(tid);
+                        navigate(`/app/investigations/${encodeURIComponent(tid)}`);
+                      }}
+                      className="rounded-lg border border-[#243D32]/30 bg-[#F4F1E8] px-3 py-1.5 font-mono text-xs font-semibold text-[#243D32] hover:bg-[#D8F36A]"
+                    >
+                      {tid} →
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

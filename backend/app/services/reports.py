@@ -221,20 +221,20 @@ def render_report_html(report: Report) -> str:
   <meta charset="UTF-8" />
   <title>{esc(report.title)}</title>
   <style>
-    body {{ font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; color: #0f172a; margin: 32px; line-height: 1.5; }}
-    h1 {{ font-size: 22px; margin: 0 0 4px 0; }}
-    h2 {{ font-size: 15px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin-top: 22px; text-transform: uppercase; letter-spacing: 0.04em; color: #1e293b; }}
-    .meta {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 6px; margin: 16px 0; font-size: 13px; }}
-    .meta div strong {{ display: block; font-size: 11px; color: #64748b; text-transform: uppercase; }}
+    body {{ font-family: 'Manrope', Inter, -apple-system, sans-serif; background: #F4F1E8; color: #172B23; margin: 32px; line-height: 1.55; }}
+    h1 {{ font-family: 'Space Grotesk', Inter, sans-serif; font-size: 22px; margin: 0 0 4px 0; color: #243D32; }}
+    h2 {{ font-family: 'Space Grotesk', Inter, sans-serif; font-size: 13px; border-bottom: 1px solid #D9DCD2; padding-bottom: 4px; margin-top: 22px; text-transform: uppercase; letter-spacing: 0.06em; color: #243D32; }}
+    .meta {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #FFFFFF; border: 1px solid #D9DCD2; padding: 12px; border-radius: 6px; margin: 16px 0; font-size: 13px; }}
+    .meta div strong {{ display: block; font-size: 10px; color: #68766D; text-transform: uppercase; letter-spacing: 0.05em; }}
     .grid2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }}
-    .box {{ border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; background: #fff; font-size: 13px; }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }}
-    th, td {{ border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; }}
-    th {{ background: #f1f5f9; font-weight: 600; }}
-    .dev-row {{ background: #fef2f2; }}
-    .tag {{ display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; margin-right: 6px; }}
-    code {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }}
-    @media print {{ body {{ margin: 12px; }} }}
+    .box {{ border: 1px solid #D9DCD2; border-radius: 6px; padding: 12px; background: #FFFFFF; font-size: 13px; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; background: #FFFFFF; }}
+    th, td {{ border: 1px solid #D9DCD2; padding: 6px 8px; text-align: left; }}
+    th {{ background: #E8DFCD; color: #172B23; font-weight: 600; }}
+    .dev-row {{ background: #FDF2EE; }}
+    .tag {{ display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #243D32; color: #D8F36A; margin-right: 6px; }}
+    code {{ font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #243D32; }}
+    @media print {{ body {{ background: #FFFFFF; margin: 12px; }} }}
   </style>
 </head>
 <body>
@@ -308,14 +308,14 @@ def render_report_pdf(report: Report) -> bytes:
         "TFTitle",
         parent=styles["Heading1"],
         fontSize=15,
-        textColor=colors.HexColor("#0F172A"),
+        textColor=colors.HexColor("#243D32"),
         spaceAfter=4,
     )
     h2_style = ParagraphStyle(
         "TFH2",
         parent=styles["Heading2"],
         fontSize=11,
-        textColor=colors.HexColor("#0369A1"),
+        textColor=colors.HexColor("#243D32"),
         spaceBefore=10,
         spaceAfter=4,
     )
@@ -324,7 +324,7 @@ def render_report_pdf(report: Report) -> bytes:
         parent=styles["Normal"],
         fontSize=9,
         leading=13,
-        textColor=colors.HexColor("#1E293B"),
+        textColor=colors.HexColor("#172B23"),
     )
 
     story = [
@@ -346,9 +346,9 @@ def render_report_pdf(report: Report) -> bytes:
     meta_table = Table(meta_data, colWidths=[95, 165, 95, 165])
     meta_table.setStyle(
         TableStyle([
-            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F1F5F9")),
-            ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F1F5F9")),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#E8DFCD")),
+            ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#E8DFCD")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D9DCD2")),
             ("FONTSIZE", (0, 0), (-1, -1), 8),
             ("PADDING", (0, 0), (-1, -1), 5),
         ])
@@ -381,8 +381,9 @@ def render_report_pdf(report: Report) -> bytes:
             ])
         ot = Table(ord_rows, colWidths=[125, 60, 80, 80, 110])
         ot.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#243D32")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#F4F1E8")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D9DCD2")),
             ("FONTSIZE", (0, 0), (-1, -1), 8),
             ("PADDING", (0, 0), (-1, -1), 4),
         ]))
@@ -401,8 +402,9 @@ def render_report_pdf(report: Report) -> bytes:
         ])
     ev_table = Table(ev_rows, colWidths=[22, 85, 130, 70, 55, 100])
     ev_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#243D32")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#F4F1E8")),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D9DCD2")),
         ("FONTSIZE", (0, 0), (-1, -1), 7.5),
         ("PADDING", (0, 0), (-1, -1), 4),
     ]))

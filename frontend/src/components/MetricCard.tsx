@@ -6,26 +6,32 @@ interface MetricCardProps {
   value: number | string;
   subtext?: string;
   icon: LucideIcon;
-  tone?: "default" | "cyan" | "critical" | "warning" | "success" | "violet";
+  tone?: "default" | "cyan" | "critical" | "warning" | "success" | "violet" | "forest" | "copper" | "lime";
   onClick?: () => void;
 }
 
-const TONE_MAP = {
-  default: "text-[#F1F5F9]",
-  cyan: "text-[#39BDF8]",
-  critical: "text-[#F05252]",
-  warning: "text-[#F5B942]",
-  success: "text-[#22C55E]",
-  violet: "text-[#8B7CFF]",
+const VALUE_CLASS: Record<string, string> = {
+  default: "text-[#172B23]",
+  forest: "text-[#243D32]",
+  cyan: "text-[#243D32]",
+  critical: "text-[#B85436]",
+  copper: "text-[#B85436]",
+  warning: "text-[#8F5A10]",
+  success: "text-[#243D32]",
+  violet: "text-[#172B23]",
+  lime: "text-[#172B23]",
 };
 
-const ICON_BG_MAP = {
-  default: "bg-[#172338] text-[#94A3B8]",
-  cyan: "bg-[#39BDF8]/10 text-[#39BDF8]",
-  critical: "bg-[#F05252]/10 text-[#F05252]",
-  warning: "bg-[#F5B942]/10 text-[#F5B942]",
-  success: "bg-[#22C55E]/10 text-[#22C55E]",
-  violet: "bg-[#8B7CFF]/10 text-[#8B7CFF]",
+const ICON_BG: Record<string, string> = {
+  default: "bg-[#F4F1E8] text-[#243D32] border border-[#D9DCD2]",
+  forest: "bg-[#243D32] text-[#D8F36A]",
+  cyan: "bg-[#E8DFCD] text-[#243D32]",
+  critical: "bg-[#B85436]/12 text-[#B85436]",
+  copper: "bg-[#B85436]/12 text-[#B85436]",
+  warning: "bg-[#C27D1A]/12 text-[#8F5A10]",
+  success: "bg-[#D8F36A]/55 text-[#172B23]",
+  violet: "bg-[#E8DFCD] text-[#172B23]",
+  lime: "bg-[#D8F36A] text-[#172B23]",
 };
 
 export const MetricCard: React.FC<MetricCardProps> = ({
@@ -37,24 +43,32 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   onClick,
 }) => {
   return (
-    <div
+    <button
+      type="button"
       onClick={onClick}
-      className={`rounded-lg border border-[#263449] bg-[#111B2D] p-4 transition-colors ${
-        onClick ? "cursor-pointer hover:border-[#39BDF8]/50 hover:bg-[#172338]/70" : ""
+      disabled={!onClick}
+      className={`w-full text-left rounded-xl border border-[#D9DCD2] bg-white p-4 transition-all ${
+        onClick
+          ? "cursor-pointer hover:border-[#243D32] hover:bg-[#FCFBF8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#243D32]"
+          : "cursor-default"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="text-xs font-medium uppercase tracking-wider text-[#94A3B8]">
+        <span className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#68766D]">
           {label}
         </span>
-        <div className={`rounded-md p-1.5 ${ICON_BG_MAP[tone]}`}>
+        <div className={`rounded-lg p-1.5 ${ICON_BG[tone] || ICON_BG.default}`}>
           <Icon className="h-4 w-4" />
         </div>
       </div>
-      <div className={`mt-2.5 text-2xl font-semibold tabular-nums ${TONE_MAP[tone]}`}>
+      <div
+        className={`mt-3 font-display text-3xl font-bold tracking-tight tabular-nums ${
+          VALUE_CLASS[tone] || VALUE_CLASS.default
+        }`}
+      >
         {value}
       </div>
-      {subtext && <p className="mt-1 text-xs text-[#94A3B8]">{subtext}</p>}
-    </div>
+      {subtext && <p className="mt-1.5 text-xs text-[#68766D]">{subtext}</p>}
+    </button>
   );
 };

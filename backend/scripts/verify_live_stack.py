@@ -31,10 +31,11 @@ async def verify_websocket_and_live_push() -> dict:
         assert pong["type"] == "PONG"
 
         # Trigger a live webhook ingestion and verify WS receives EVENT_INGESTED push
+        # (Skip intermediate DELTA_MARKET_UPDATE broadcasts while waiting for EVENT_INGESTED)
         sig_id = f"sig_ws_verify_{uuid.uuid4().hex[:6]}"
         async with httpx.AsyncClient(base_url=API_BASE, timeout=30.0) as client:
             r = await client.post(
-                "/api/webhooks/tradingview",
+                "/api/webhooks/tradingview/test",
                 json={
                     "strategy": "WS_Live_Verify",
                     "signal_id": sig_id,
@@ -48,9 +49,13 @@ async def verify_websocket_and_live_push() -> dict:
             assert r.status_code == 200
             tid = r.json()["trace_id"]
 
-        pushed = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
-        assert pushed["type"] == "EVENT_INGESTED"
-        assert pushed["trace_id"] == tid
+        pushed = None
+        for _ in range(15):
+            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+            if msg.get("type") == "EVENT_INGESTED" and msg.get("trace_id") == tid:
+                pushed = msg
+                break
+        assert pushed is not None, "Did not receive EVENT_INGESTED over WebSocket"
         return {"ws_connected": True, "heartbeat_pong": True, "live_push_trace_id": tid}
 
 

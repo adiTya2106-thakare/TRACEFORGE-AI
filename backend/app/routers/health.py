@@ -1,4 +1,4 @@
-"""Health, AI engine status, WebSocket count, and safety posture endpoints."""
+"""Health, AI engine status, live Delta market status, and safety posture endpoints."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
@@ -14,6 +14,7 @@ from app.config import (
 )
 from app.database import get_db
 from app.models import Trace
+from app.services.delta_market import delta_stream
 from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/api", tags=["Health & System"])
@@ -31,6 +32,7 @@ def health_check(db: Session = Depends(get_db)):
 
     gemini_ok = is_gemini_configured()
     _, gemini_model = get_gemini_config()
+    delta_ws = delta_stream.status_summary()
 
     return {
         "status": "ok" if db_ok else "degraded",
@@ -45,5 +47,7 @@ def health_check(db: Session = Depends(get_db)):
         "ai_status": "gemini_ready" if gemini_ok else "deterministic_fallback",
         "websocket_clients": ws_manager.client_count,
         "websocket_endpoint": "/ws/events",
+        "delta_ws_state": delta_ws["connection_state"],
+        "delta_ws_connected": delta_ws["is_connected"],
         "safety_policy": SAFETY_POLICY.model_dump(),
     }

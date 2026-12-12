@@ -40,7 +40,7 @@ if not exist "backend\.venv\Scripts\python.exe" (
 )
 
 echo [CHECK] Verifying backend Python dependencies...
-backend\.venv\Scripts\python.exe -c "import fastapi, uvicorn, sqlalchemy, reportlab, google.genai, dotenv" >nul 2>&1
+backend\.venv\Scripts\python.exe -c "import fastapi, uvicorn, sqlalchemy, reportlab, google.genai, dotenv, websockets, httpx" >nul 2>&1
 if errorlevel 1 (
     echo [SETUP] Installing backend dependencies from backend\requirements.txt...
     backend\.venv\Scripts\python.exe -m pip install --upgrade pip
@@ -84,9 +84,13 @@ start "TRACEFORGE Frontend (Vite)" cmd /k "cd /d "%~dp0frontend" && npm run dev 
 
 echo.
 echo ============================================================================
-echo   TRACEFORGE AI is starting!
+echo   TRACEFORGE AI - Forensic Intelligence Studio is starting!
 echo.
-echo   Web Dashboard:       http://127.0.0.1:5173
+echo   Product Landing:     http://127.0.0.1:5173/
+echo   Intelligence Studio: http://127.0.0.1:5173/app
+echo   Live Delta Markets:  http://127.0.0.1:5173/app/markets
+echo   Integrations / TV:   http://127.0.0.1:5173/app/integrations
+echo   Judge Demo Sequence: http://127.0.0.1:5173/app/demo
 echo   Backend API Docs:    http://127.0.0.1:8000/docs
 echo   Health Check:        http://127.0.0.1:8000/api/health
 echo.

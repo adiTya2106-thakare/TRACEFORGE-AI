@@ -6,16 +6,16 @@ interface EvidenceBadgeProps {
 
 export const EvidenceBadge: React.FC<EvidenceBadgeProps> = ({ label }) => {
   const upper = label.toUpperCase();
-  let cls = "bg-[#172338] text-[#94A3B8] border-[#263449]";
+  let cls = "bg-[#F4F1E8] text-[#68766D] border-[#D9DCD2]";
 
   if (upper === "OBSERVED FACT") {
-    cls = "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/40";
+    cls = "bg-[#243D32] text-[#F4F1E8] border-[#172B23]";
   } else if (upper === "RULE-BASED FINDING") {
-    cls = "bg-[#39BDF8]/15 text-[#39BDF8] border-[#39BDF8]/40";
+    cls = "bg-[#E8DFCD] text-[#172B23] border-[#C8BCA5]";
   } else if (upper === "AI-GENERATED EXPLANATION") {
-    cls = "bg-[#8B7CFF]/15 text-[#8B7CFF] border-[#8B7CFF]/40";
+    cls = "bg-[#D8F36A]/65 text-[#172B23] border-[#243D32]/30";
   } else if (upper === "SIMULATED COUNTERFACTUAL") {
-    cls = "bg-[#F5B942]/15 text-[#F5B942] border-[#F5B942]/40";
+    cls = "bg-[#B85436]/12 text-[#8F3A20] border-[#B85436]/40";
   }
 
   return (

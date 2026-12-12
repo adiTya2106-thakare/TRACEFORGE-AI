@@ -13,6 +13,7 @@ from app.models import (
     ExecutionEvent,
     Incident,
     InvestigationResult,
+    MarketSnapshot,
     Trace,
 )
 from app.services.correlation import ensure_utc
@@ -679,6 +680,30 @@ def investigate_trace(db: Session, trace_id: str, *, use_ai: bool = True) -> Opt
         )
         data_limitations.append("Lifecycle telemetry is incomplete; missing events are NOT fabricated.")
 
+    # Attach recent real public Delta market snapshot context when available
+    delta_sym = "BTCUSD" if "BTC" in trace.instrument.upper() else ("ETHUSD" if "ETH" in trace.instrument.upper() else None)
+    market_context = None
+    if delta_sym:
+        snap = (
+            db.query(MarketSnapshot)
+            .filter(MarketSnapshot.symbol == delta_sym, MarketSnapshot.is_live.is_(True))
+            .order_by(MarketSnapshot.captured_at.desc())
+            .first()
+        )
+        if snap:
+            market_context = {
+                "symbol": snap.symbol,
+                "last_price": snap.last_price,
+                "best_bid": snap.best_bid,
+                "best_ask": snap.best_ask,
+                "spread": snap.spread,
+                "captured_at": snap.captured_at.isoformat(),
+                "note": "Public Delta Exchange India market context only; does not establish private fill outcomes.",
+            }
+            data_limitations.append(
+                f"Public Delta India market snapshot ({snap.symbol} @ ${snap.last_price}) is contextual only and does not infer private exchange fills."
+            )
+
     # Optional evidence-grounded Gemini synthesis (strictly constrained to observed facts)
     if use_ai and want_gemini and is_gemini_configured():
         evidence_bundle = {
@@ -693,6 +718,7 @@ def investigate_trace(db: Session, trace_id: str, *, use_ai: bool = True) -> Opt
             "supporting_event_ids": list(dict.fromkeys(supporting_event_ids)),
             "evidence_strength": evidence_strength,
             "missing_evidence": missing_evidence,
+            "public_market_context": market_context,
             "observed_facts": [
                 {
                     "label": item.get("label"),

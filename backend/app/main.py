@@ -1,7 +1,8 @@
-"""FastAPI main application for TRACEFORGE AI (REST + WebSocket + Swagger)."""
+"""FastAPI main application for TRACEFORGE AI (REST + WebSocket + Delta India Stream)."""
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -15,6 +16,8 @@ from app.routers import (
     demo,
     health,
     incidents,
+    integrations,
+    markets,
     patterns,
     replay,
     reports,
@@ -22,6 +25,7 @@ from app.routers import (
     simulations,
     traces,
 )
+from app.services.delta_market import delta_stream
 from app.services.demo_loader import load_demo_data
 from app.services.settings_service import get_or_create_settings
 from app.services.ws_manager import ws_manager
@@ -44,15 +48,22 @@ async def lifespan(_app: FastAPI):
         logger.info("Startup DB check: %s", res.get("message"))
     finally:
         db.close()
-    yield
+
+    # Start live Delta Exchange India public WebSocket market feed unless disabled in pytest
+    if os.getenv("TRACEFORGE_DISABLE_DELTA_WS") != "1":
+        await delta_stream.start()
+    try:
+        yield
+    finally:
+        await delta_stream.stop()
 
 
 app = FastAPI(
     title=APP_NAME,
     version=APP_VERSION,
     description=(
-        f"{APP_TAGLINE} — Read-only algorithmic trading execution observability "
-        "and forensic incident investigation prototype."
+        f"{APP_TAGLINE} — Forensic Intelligence Studio for algorithmic trading execution "
+        "observability, root-cause diagnosis, deterministic replay, and Delta India market intelligence."
     ),
     lifespan=lifespan,
 )
@@ -72,6 +83,8 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(dashboard.router)
+app.include_router(markets.router)
+app.include_router(integrations.router)
 app.include_router(traces.router)
 app.include_router(incidents.router)
 app.include_router(replay.router)
@@ -85,15 +98,15 @@ app.include_router(demo.router)
 
 @app.websocket("/ws/events")
 async def websocket_events(websocket: WebSocket):
-    """Real-time WebSocket stream of newly ingested execution events and simulations."""
+    """Real-time WebSocket stream of newly ingested events, simulations, and Delta market ticks."""
     await ws_manager.connect(websocket)
     try:
         await websocket.send_json({
             "type": "CONNECTED",
-            "message": "TRACEFORGE AI live event stream connected",
+            "message": "TRACEFORGE AI live event & market stream connected",
+            "delta_ws": delta_stream.status_summary(),
         })
         while True:
-            # Keep connection alive and acknowledge optional client pings
             msg = await websocket.receive_text()
             if msg == "ping":
                 await websocket.send_json({"type": "PONG"})

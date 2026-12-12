@@ -21,7 +21,155 @@ export interface HealthResponse {
   ai_status: "gemini_ready" | "deterministic_fallback";
   websocket_clients: number;
   websocket_endpoint: string;
+  delta_ws_state?: string;
+  delta_ws_connected?: boolean;
   safety_policy: SafetyPolicy;
+}
+
+export interface MarketLevel {
+  price: number | null;
+  size: number | null;
+  depth?: number | null;
+}
+
+export interface MarketTrade {
+  symbol: string;
+  price: number | null;
+  size: number | null;
+  buyer_role?: string;
+  seller_role?: string;
+  timestamp: string;
+}
+
+export interface MarketSnapshotResponse {
+  available: boolean;
+  is_live: boolean;
+  source_label: string;
+  source_env: string;
+  symbol: string;
+  last_price: number | null;
+  mark_price?: number | null;
+  spot_price?: number | null;
+  price_change_24h_pct?: number | null;
+  high_24h?: number | null;
+  low_24h?: number | null;
+  best_bid?: number | null;
+  best_ask?: number | null;
+  spread?: number | null;
+  volume_24h?: number | null;
+  funding_rate?: number | null;
+  bids: MarketLevel[];
+  asks: MarketLevel[];
+  recent_trades: MarketTrade[];
+  latency_ms: number | null;
+  exchange_timestamp: string | null;
+  captured_at: string | null;
+  ws_status?: {
+    endpoint: string;
+    connection_state: string;
+    is_connected: boolean;
+    is_stale: boolean;
+    last_message_at: string | null;
+    last_heartbeat_at: string | null;
+    reconnect_attempts: number;
+    last_error: string | null;
+    subscribed_symbols: string[];
+    last_message_preview: Record<string, unknown> | null;
+  };
+  error: string | null;
+  recorded_fallback_available?: boolean;
+  recorded_fallback?: {
+    snapshot_id: string;
+    symbol: string;
+    source_label: string;
+    last_price: number | null;
+    best_bid: number | null;
+    best_ask: number | null;
+    spread: number | null;
+    bids: MarketLevel[];
+    asks: MarketLevel[];
+    recent_trades: MarketTrade[];
+    captured_at: string;
+  } | null;
+}
+
+export interface MarketCandle {
+  time: number;
+  label: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface TradingViewStatusResponse {
+  receiver_status: string;
+  webhook_path: string;
+  local_test_path: string;
+  secret_auth_enabled: boolean;
+  external_alerts_received: number;
+  local_test_alerts_received: number;
+  actual_external_alert_received: boolean;
+  official_requirements: {
+    allowed_ports: number[];
+    ipv4_only: boolean;
+    response_timeout_sec: number;
+    official_source_ips: string[];
+    tunnel_note: string;
+  };
+  example_alert_payload: Record<string, unknown>;
+  last_received_alert: {
+    alert_id: string;
+    trace_id: string | null;
+    signal_id: string | null;
+    symbol: string;
+    action: string;
+    qty: number;
+    price: number | null;
+    source_mode: string;
+    validation_status: string;
+    received_at: string;
+  } | null;
+  history: Array<{
+    alert_id: string;
+    trace_id: string | null;
+    signal_id: string | null;
+    symbol: string;
+    action: string;
+    qty: number;
+    price: number | null;
+    source_mode: string;
+    validation_status: string;
+    error_detail?: string | null;
+    received_at: string;
+  }>;
+}
+
+export interface IntegrationItem {
+  id: string;
+  name: string;
+  connection_type: string;
+  endpoint: string;
+  status: string;
+  last_checked_at: string | null;
+  last_event: string;
+  latency_ms: number | null;
+  error_detail: string | null;
+  testable: boolean;
+}
+
+export interface IntegrationsStatusResponse {
+  integrations: IntegrationItem[];
+  event_logs: Array<{
+    log_id: string;
+    integration_name: string;
+    status: string;
+    latency_ms: number | null;
+    message: string;
+    detail: Record<string, unknown>;
+    created_at: string;
+  }>;
 }
 
 export interface ExecutionEvent {

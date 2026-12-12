@@ -6,7 +6,10 @@ import type {
   DashboardSummary,
   HealthResponse,
   Incident,
+  IntegrationsStatusResponse,
   Investigation,
+  MarketCandle,
+  MarketSnapshotResponse,
   PaginatedTraces,
   PatternIntelligence,
   ReplayResponse,
@@ -14,11 +17,12 @@ import type {
   ReportSummary,
   TimelineResponse,
   TraceDetail,
+  TradingViewStatusResponse,
 } from "../types";
 
 export const api = axios.create({
   baseURL: "/api",
-  timeout: 15000,
+  timeout: 35000,
 });
 
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -110,6 +114,13 @@ export async function fetchReportDetail(traceId: string): Promise<ReportDetail> 
   return data;
 }
 
+export function getReportExportUrl(
+  traceId: string,
+  format: "pdf" | "json" | "html" = "pdf"
+): string {
+  return `/api/reports/${encodeURIComponent(traceId)}/export?format=${format}`;
+}
+
 export async function loadDemoScenarios(forceReload = false) {
   const { data } = await api.post(`/demo/load?force_reload=${forceReload}`);
   return data;
@@ -145,6 +156,56 @@ export async function fetchAdapterExamples(): Promise<Record<string, any>> {
 }
 
 export async function ingestTradingViewAlert(alert: Record<string, unknown>) {
-  const { data } = await api.post("/webhooks/tradingview", alert);
+  const { data } = await api.post("/webhooks/tradingview/test", alert);
+  return data;
+}
+
+export async function fetchMarketSnapshot(symbol = "BTCUSD", persist = true): Promise<MarketSnapshotResponse> {
+  const { data } = await api.get<MarketSnapshotResponse>("/markets/snapshot", {
+    params: { symbol, persist },
+  });
+  return data;
+}
+
+export async function fetchMarketCandles(
+  symbol = "BTCUSD",
+  resolution = "5m",
+  hours = 4
+): Promise<{ available: boolean; candles: MarketCandle[]; latency_ms: number | null; error: string | null }> {
+  const { data } = await api.get("/markets/candles", {
+    params: { symbol, resolution, hours },
+  });
+  return data;
+}
+
+export async function fetchMarketStreamStatus() {
+  const { data } = await api.get("/markets/stream-status");
+  return data;
+}
+
+export async function testDeltaRest(symbol = "BTCUSD"): Promise<MarketSnapshotResponse> {
+  const { data } = await api.post<MarketSnapshotResponse>("/markets/test-rest", null, {
+    params: { symbol },
+  });
+  return data;
+}
+
+export async function testDeltaWs() {
+  const { data } = await api.post("/markets/test-ws");
+  return data;
+}
+
+export async function fetchTradingViewStatus(): Promise<TradingViewStatusResponse> {
+  const { data } = await api.get<TradingViewStatusResponse>("/webhooks/tradingview/status");
+  return data;
+}
+
+export async function fetchIntegrationsStatus(): Promise<IntegrationsStatusResponse> {
+  const { data } = await api.get<IntegrationsStatusResponse>("/integrations/status");
+  return data;
+}
+
+export async function testIntegrationConnection(integrationId: string) {
+  const { data } = await api.post(`/integrations/${integrationId}/test`);
   return data;
 }

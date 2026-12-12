@@ -25,45 +25,52 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-lg border border-[#263449] bg-[#111B2D] p-5 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#172B23]/55 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-md rounded-xl border border-[#D9DCD2] bg-white p-6 shadow-xl">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <div
-              className={`rounded-md p-2 ${
-                danger ? "bg-[#F05252]/15 text-[#F05252]" : "bg-[#39BDF8]/15 text-[#39BDF8]"
+              className={`rounded-lg p-2 ${
+                danger ? "bg-[#B85436]/12 text-[#B85436]" : "bg-[#243D32] text-[#D8F36A]"
               }`}
             >
               <AlertTriangle className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-semibold text-[#F1F5F9]">{title}</h3>
+            <h3 className="font-display text-base font-semibold text-[#172B23]">{title}</h3>
           </div>
           <button
+            type="button"
             onClick={onCancel}
-            className="rounded p-1 text-[#94A3B8] hover:bg-[#172338] hover:text-[#F1F5F9]"
+            className="rounded-lg p-1 text-[#68766D] hover:bg-[#F4F1E8] hover:text-[#172B23]"
             aria-label="Close dialog"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <p className="mt-3 text-sm leading-relaxed text-[#94A3B8]">{description}</p>
+        <p className="mt-3 text-sm leading-relaxed text-[#68766D]">{description}</p>
 
-        <div className="mt-5 flex items-center justify-end gap-2.5">
+        <div className="mt-6 flex items-center justify-end gap-2.5">
           <button
+            type="button"
             onClick={onCancel}
             disabled={busy}
-            className="rounded-md border border-[#263449] bg-[#172338] px-3.5 py-1.5 text-sm font-medium text-[#F1F5F9] hover:border-[#39BDF8]/40 disabled:opacity-50"
+            className="rounded-lg border border-[#D9DCD2] bg-[#F4F1E8] px-4 py-2 text-sm font-medium text-[#172B23] hover:bg-[#E8DFCD] disabled:opacity-50"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={onConfirm}
             disabled={busy}
-            className={`rounded-md px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-50 ${
+            className={`rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50 ${
               danger
-                ? "bg-[#F05252] hover:bg-[#dc3c3c]"
-                : "bg-[#39BDF8] text-[#080D18] hover:bg-[#22a9e3]"
+                ? "bg-[#B85436] text-white hover:bg-[#9E452A]"
+                : "bg-[#243D32] text-[#D8F36A] hover:bg-[#172B23]"
             }`}
           >
             {busy ? "Processing..." : confirmLabel}

@@ -1,7 +1,10 @@
 """Pytest fixtures using an isolated SQLite database per test session."""
 
+import os
 import sys
 from pathlib import Path
+
+os.environ.setdefault("TRACEFORGE_DISABLE_DELTA_WS", "1")
 
 import pytest
 from fastapi.testclient import TestClient

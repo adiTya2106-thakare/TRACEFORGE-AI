@@ -1,10 +1,39 @@
+# Python environments & caches
 backend/.venv/
-backend/data/
-backend/.env
-backend/**/__pycache__/
-frontend/node_modules/
-frontend/dist/
+.venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
 .pytest_cache/
-*.pyc
-*.env
+
+# Local SQLite database files & runtime telemetry
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Secrets & local environment files (never commit real .env files)
 .env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+*.env
+!*.env.example
+
+# Node / Frontend artifacts
+frontend/node_modules/
+node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+.vercel/
+
+# Logs & temporary artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

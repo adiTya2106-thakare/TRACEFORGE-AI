@@ -3,11 +3,31 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --tf-ivory: #F4F1E8;
+    --tf-forest: #243D32;
+    --tf-deep-forest: #172B23;
+    --tf-lime: #D8F36A;
+    --tf-copper: #B85436;
+    --tf-champagne: #E8DFCD;
+    --tf-sage: #68766D;
+    --tf-porcelain: #FFFFFF;
+    --tf-border: #D9DCD2;
+  }
+
   html,
   body {
-    background-color: #080d18;
-    color: #f1f5f9;
-    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    background-color: #F4F1E8;
+    color: #172B23;
+    font-family: 'Manrope', system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   ::-webkit-scrollbar {
@@ -16,23 +36,47 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #0b1220;
+    background: #E8DFCD;
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #263449;
+    background: #B9C0B5;
     border-radius: 4px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #334663;
+    background: #68766D;
+  }
+}
+
+@keyframes signalTravel {
+  0% {
+    stroke-dashoffset: 240;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.signal-flow-line {
+  stroke-dasharray: 8 6;
+  animation: signalTravel 5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signal-flow-line {
+    animation: none;
+  }
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
 @media print {
   body {
-    background: #ffffff !important;
-    color: #0f172a !important;
+    background: #FFFFFF !important;
+    color: #172B23 !important;
   }
   .no-print {
     display: none !important;

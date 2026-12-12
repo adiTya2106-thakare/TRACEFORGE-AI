@@ -1,19 +1,16 @@
-# TRACEFORGE AI — Known Limitations & Scope Disclosures
+# TRACEFORGE AI — Known Limitations & Empirical Protocol Notes
 
-1. **Simulated Telemetry & Synthetic Order-Book Fixtures**:
-   - All execution scenarios (`trc_delta_phantom01` through `trc_delta_ratelim09`), timestamps, and Level-2 order-book depth snapshots are synthetic local fixtures generated for safe competition demonstration.
-   - Counterfactual sequences illustrate modeled policy behaviour (e.g., `30s` idempotency deduplication) and are never presented as actual historical exchange events.
+1. **Delta Exchange India Public WebSocket Endpoint Behavior**  
+   While official Delta docs reference `wss://public-socket.india.delta.exchange`, empirical testing showed `v2/ticker` subscriptions on that host return `"subscription forbidden on this invalid channel"`, whereas **`wss://socket.india.delta.exchange`** streams `enable_heartbeat`, `v2/ticker`, `l2_orderbook`, and `all_trades` cleanly. TRACEFORGE uses `wss://socket.india.delta.exchange` by default.
 
-2. **No Live Delta Exchange Account Integration**:
-   - By safety design (`SAFETY_POLICY.read_only_mode = True`), TRACEFORGE AI never connects to live Delta Exchange accounts, never accepts private exchange API keys/secrets, and never places, modifies, or cancels live orders.
-   - Provided REST and WebSocket adapters (`DeltaSimulatedRestAdapter`, `DeltaSimulatedWsAdapter`) are local schema translation layers and do not imply official endorsement or live exchange connectivity.
+2. **TradingView External Alert Delivery Requires Public HTTPS**  
+   TradingView delivers alerts strictly to public HTTP (80) or HTTPS (443) IPv4 URLs with a 3-second timeout. On `localhost`, only local test alerts (`source_mode="local_test"`) arrive unless the operator exposes **only** `POST /api/webhooks/tradingview` through a restricted reverse proxy or HTTPS tunnel (never exposing `/docs`, admin routes, or SQLite).
 
-3. **Deterministic Investigation Mode by Default**:
-   - No paid external LLM API is required or configured by default. Root-cause diagnosis runs via deterministic forensic rules (`DETERMINISTIC_RULES_ONLY`) and explicitly labels its synthesis accordingly.
-   - An optional evidence-constrained AI endpoint (`TRACEFORGE_LLM_ENDPOINT`, `TRACEFORGE_LLM_API_KEY`) can be wired via environment variables without changing the deterministic rule foundation.
+3. **Delta Testnet Credentials Optional / Read-Only Guarantee**  
+   Public India Testnet REST (`https://cdn-ind.testnet.deltaex.org/v2/tickers/BTCUSD`) is verified reachable (HTTP 200), but authenticated order placement on Testnet is not executed because no `DELTA_TESTNET_API_KEY`/`DELTA_TESTNET_API_SECRET` credentials are configured and TRACEFORGE is strictly a read-only diagnostic layer.
 
-4. **Dataset Size & Statistical Scope**:
-   - Pattern Intelligence operates on the traces stored in local SQLite (`9` canonical demo traces plus any user-simulated/ingested traces). When sample counts are low (`< 5` traces or single-occurrence patterns), the UI explicitly warns against extrapolating long-term statistical trends.
+4. **Gemini Free Tier Rate Limit (15 RPM)**  
+   `gemini-3.5-flash-lite` free tier enforces 15 requests/minute; rapid burst testing (such as immediate back-to-back invocations after pytest) may hit HTTP `429 RESOURCE_EXHAUSTED`, in which case TRACEFORGE cleanly falls back to deterministic rule-based investigation without failing the UI or API.
 
-5. **Local Single-User Prototype Storage**:
-   - Persistence uses local SQLite (`backend/data/traceforge.db`) without multi-tenant authentication or distributed message queues (e.g., Kafka/Redis), which would be added in a production AlgoHub deployment.
+5. **Synthetic Execution Telemetry Separation**  
+   Simulated order IDs (`ord_sim_*`), counterfactual outcomes, and Scenario Lab simulations are explicitly marked as simulated and must never be presented as verified exchange-side incidents on Delta Exchange.
