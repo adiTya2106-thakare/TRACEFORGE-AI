@@ -1,8 +1,8 @@
 # TRACEFORGE AI — Live Judge Presentation Script (3–5 Minutes)
 
 **Open in Browser:**
-- Local Backup (Offline-Ready): **`http://127.0.0.1:5173/`**
-- Public Deployment (once live on Vercel): *your Vercel URL*
+- **Live Public Website (Vercel):** **`https://traceforge-ai-one.vercel.app/`**
+- **Local Backup (Offline-Ready):** **`http://127.0.0.1:5173/`**
 
 ---
 
