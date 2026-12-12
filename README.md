@@ -11,7 +11,7 @@ Built for the **Delta Exchange Algo Trading Innovation Challenge — Techfest, I
 
 ## Live Deployment & Repository Links
 
-- **GitHub Repository:** *(Added upon push — initially Private per owner security setting)*
+- **GitHub Repository:** `https://github.com/adiTya2106-thakare/TRACEFORGE-AI` *(Private)*
 - **Public Frontend (Vercel):** *(Pending Vercel deployment approval)*
 - **Public Backend API & Swagger UI (Render):** *(Pending Render deployment approval)*
 - **Local Development URLs:** `http://127.0.0.1:5173/` (Studio UI) · `http://127.0.0.1:8000/docs` (Swagger API)
