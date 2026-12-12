@@ -1,0 +1,289 @@
+export interface SafetyPolicy {
+  read_only_mode: boolean;
+  can_place_real_orders: boolean;
+  can_modify_positions: boolean;
+  can_cancel_orders: boolean;
+  can_access_real_exchange: boolean;
+  can_auto_modify_bot_config: boolean;
+  requires_human_approval_for_changes: boolean;
+}
+
+export interface HealthResponse {
+  status: string;
+  app_name: string;
+  version: string;
+  tagline: string;
+  database_connected: boolean;
+  stored_traces: number;
+  demo_mode: boolean;
+  safety_policy: SafetyPolicy;
+}
+
+export interface ExecutionEvent {
+  id: number;
+  trace_id: string;
+  event_id: string;
+  event_type: string;
+  sequence_index: number;
+  bot_id: string;
+  instrument: string;
+  order_id: string | null;
+  event_timestamp: string;
+  timestamp_precision: string;
+  is_simulated_timestamp: boolean;
+  source: string;
+  payload_hash: string;
+  sanitized_payload: Record<string, unknown>;
+  status: string;
+  correlation_info: Record<string, unknown>;
+  related_event_ids: string[];
+  evidence_summary: string;
+}
+
+export interface EvidenceItem {
+  label:
+    | "OBSERVED FACT"
+    | "RULE-BASED FINDING"
+    | "AI-GENERATED EXPLANATION"
+    | "SIMULATED COUNTERFACTUAL";
+  title: string;
+  detail: string;
+  event_id: string | null;
+  timestamp: string | null;
+  payload_hash: string | null;
+}
+
+export interface Investigation {
+  investigation_id: string;
+  trace_id: string;
+  incident_id: string | null;
+  fault_domain: string;
+  what_happened: string;
+  expected_behavior: string;
+  actual_behavior: string;
+  deviation_point: string;
+  deviation_event_id: string | null;
+  likely_root_cause: string;
+  evidence_items: EvidenceItem[];
+  confidence_score: number;
+  confidence_label: string;
+  confidence_justification: string;
+  ai_explanation: string;
+  recommended_action: string;
+  human_review_required: boolean;
+  human_review_status: "PENDING_REVIEW" | "APPROVED" | "DISMISSED";
+  data_limitations: string[];
+  created_at: string;
+}
+
+export interface TraceSummary {
+  trace_id: string;
+  bot_id: string;
+  instrument: string;
+  strategy_name: string;
+  expected_side: string;
+  expected_qty: number;
+  observed_qty: number;
+  expected_order_count: number;
+  observed_order_count: number;
+  execution_result: string;
+  status: string;
+  is_simulated: boolean;
+  scenario_key: string | null;
+  started_at: string;
+  completed_at: string | null;
+  event_count: number;
+  incident_count: number;
+  latest_event_type: string | null;
+}
+
+export interface Incident {
+  incident_id: string;
+  trace_id: string;
+  title: string;
+  category: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  status: string;
+  bot_id: string;
+  instrument: string;
+  summary: string;
+  is_featured: boolean;
+  detected_at: string;
+  trace?: TraceSummary | null;
+  investigation?: Investigation | null;
+}
+
+export interface TraceDetail extends TraceSummary {
+  events: ExecutionEvent[];
+  incidents: Incident[];
+  latest_investigation: Investigation | null;
+}
+
+export interface PaginatedTraces {
+  items: TraceSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface TimelineNode {
+  event_id: string;
+  event_type: string;
+  sequence_index: number;
+  source: string;
+  status: string;
+  event_timestamp: string;
+  utc_display: string;
+  timestamp_precision: string;
+  is_simulated_timestamp: boolean;
+  elapsed_from_prev_ms: number | null;
+  elapsed_from_start_ms: number | null;
+  order_id: string | null;
+  payload_hash: string;
+  sanitized_payload: Record<string, unknown>;
+  correlation_info: Record<string, unknown>;
+  related_event_ids: string[];
+  evidence_summary: string;
+  is_deviation_point: boolean;
+  deviation_reason: string | null;
+}
+
+export interface TimelineWarning {
+  code: string;
+  severity: string;
+  message: string;
+  affected_event_ids: string[];
+}
+
+export interface TimelineResponse {
+  trace_id: string;
+  instrument: string;
+  bot_id: string;
+  execution_result: string;
+  total_events: number;
+  total_duration_ms: number | null;
+  first_deviation_event_id: string | null;
+  warnings: TimelineWarning[];
+  events: TimelineNode[];
+}
+
+export interface ReplayEvent {
+  step: number;
+  event_id: string;
+  event_type: string;
+  source: string;
+  status: string;
+  order_id: string | null;
+  timestamp: string;
+  is_simulated_timestamp: boolean;
+  payload_hash: string;
+  sanitized_payload: Record<string, unknown>;
+  evidence_summary: string;
+  record_category: string;
+}
+
+export interface OrderbookLevel {
+  price: number;
+  size: number;
+  cumulative: number;
+  note?: string;
+}
+
+export interface ReplayResponse {
+  session_id: string;
+  trace_id: string;
+  instrument: string;
+  bot_id: string;
+  execution_result: string;
+  counterfactual_title: string;
+  counterfactual_description: string;
+  original_events: ReplayEvent[];
+  counterfactual_events: ReplayEvent[];
+  simulated_orderbook: {
+    is_simulated: boolean;
+    label: string;
+    instrument: string;
+    reference_mid_price: number;
+    spread: number;
+    liquidity_regime: string;
+    bids: OrderbookLevel[];
+    asks: OrderbookLevel[];
+  };
+  outcome_comparison: {
+    expected_qty: number;
+    observed_qty: number;
+    counterfactual_qty: number;
+    expected_orders: number;
+    observed_orders: number;
+    counterfactual_orders: number;
+    prevented_excess_exposure: number;
+  };
+  disclaimer: string;
+}
+
+export interface PatternItem {
+  pattern_id: string;
+  pattern_type: string;
+  title: string;
+  description: string;
+  affected_trace_count: number;
+  affected_trace_ids: string[];
+  affected_bot_ids: string[];
+  severity: string;
+  recommendation: string;
+  evidence_note: string;
+  updated_at: string;
+}
+
+export interface PatternIntelligence {
+  total_traces_analyzed: number;
+  total_incidents_analyzed: number;
+  dataset_adequacy_note: string;
+  category_counts: Array<{ category: string; count: number }>;
+  time_distribution: Array<{ bucket: string; incidents: number }>;
+  bot_breakdown: Array<{ bot_id: string; traces: number; incidents: number }>;
+  patterns: PatternItem[];
+}
+
+export interface ReportSummary {
+  report_id: string;
+  trace_id: string;
+  incident_id: string | null;
+  investigation_id: string | null;
+  title: string;
+  incident_category: string;
+  instrument: string;
+  bot_id: string;
+  human_review_status: string;
+  generated_at: string;
+}
+
+export interface ReportDetail extends ReportSummary {
+  report_payload: Record<string, any>;
+}
+
+export interface DashboardSummary {
+  metrics: {
+    total_execution_traces: number;
+    total_incidents: number;
+    open_investigations: number;
+    duplicate_execution_alerts: number;
+    authentication_failures: number;
+    rate_limit_events: number;
+  };
+  category_distribution: Array<{ category: string; count: number }>;
+  severity_distribution: Array<{ severity: string; count: number }>;
+  events_over_time: Array<{ time: string; events: number; anomalies: number }>;
+  incident_trends: Array<{ time: string; incidents: number }>;
+  recent_activity: Array<{
+    trace_id: string;
+    instrument: string;
+    bot_id: string;
+    event: string;
+    execution_result: string;
+    status: string;
+    timestamp: string;
+  }>;
+  featured_incident: Incident | null;
+}
