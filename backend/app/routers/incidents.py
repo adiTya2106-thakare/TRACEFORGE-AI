@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Incident, InvestigationResult, Report
 from app.schemas import HumanReviewUpdateRequest, IncidentDetailOut, InvestigationOut
+from app.security import require_admin_access
 from app.services.serializers import serialize_incident_detail
 
 router = APIRouter(prefix="/api", tags=["Incidents & Investigations"])
@@ -35,7 +36,11 @@ def get_incident_detail(incident_id: str, db: Session = Depends(get_db)):
     return serialize_incident_detail(db, inc)
 
 
-@router.patch("/investigations/{investigation_id}/review", response_model=InvestigationOut)
+@router.patch(
+    "/investigations/{investigation_id}/review",
+    response_model=InvestigationOut,
+    dependencies=[Depends(require_admin_access)],
+)
 def update_human_review_status(
     investigation_id: str,
     body: HumanReviewUpdateRequest,

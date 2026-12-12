@@ -14,6 +14,9 @@ export interface HealthResponse {
   version: string;
   tagline: string;
   database_connected: boolean;
+  database_dialect?: string;
+  environment?: string;
+  public_demo_mode?: boolean;
   stored_traces: number;
   demo_mode: boolean;
   gemini_configured: boolean;

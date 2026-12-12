@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Trace
+from app.security import enforce_rate_limit
 from app.schemas import (
     EventIngestRequest,
     IngestResponseOut,
@@ -121,7 +122,11 @@ def get_trace_timeline(trace_id: str, db: Session = Depends(get_db)):
     return timeline
 
 
-@router.post("/{trace_id}/investigate", response_model=InvestigationOut)
+@router.post(
+    "/{trace_id}/investigate",
+    response_model=InvestigationOut,
+    dependencies=[Depends(enforce_rate_limit("investigate", multiplier=2))],
+)
 def run_trace_investigation(trace_id: str, db: Session = Depends(get_db)):
     inv = investigate_trace(db, trace_id)
     if inv is None:

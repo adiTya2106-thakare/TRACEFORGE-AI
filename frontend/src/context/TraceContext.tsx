@@ -104,8 +104,21 @@ export const TraceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return;
       }
       try {
-        const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-        const wsUrl = `${protocol}//${window.location.host}/ws/events`;
+        const explicitWs = (import.meta.env.VITE_WS_URL || "").trim();
+        let wsUrl = "";
+        if (explicitWs) {
+          wsUrl = explicitWs;
+        } else {
+          const apiEnv = (import.meta.env.VITE_API_BASE_URL || "").trim();
+          if (apiEnv.startsWith("http")) {
+            const urlObj = new URL(apiEnv);
+            const wsProto = urlObj.protocol === "https:" ? "wss:" : "ws:";
+            wsUrl = `${wsProto}//${urlObj.host}/ws/events`;
+          } else {
+            const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+            wsUrl = `${protocol}//${window.location.host}/ws/events`;
+          }
+        }
         setWsStatus("connecting");
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;

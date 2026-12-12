@@ -17,6 +17,7 @@ from google import genai
 from google.genai import types
 
 from app.config import get_gemini_config
+from app.security import gemini_quota_guard
 
 logger = logging.getLogger("traceforge.gemini")
 
@@ -45,6 +46,11 @@ def synthesize_with_gemini(
     api_key, model_name = get_gemini_config()
     if not api_key:
         return None, "DETERMINISTIC_FALLBACK", "fallback_no_api_key"
+
+    allowed, quota_reason = gemini_quota_guard.allow_call()
+    if not allowed:
+        logger.info("Gemini quota guard (%s); using deterministic rules.", quota_reason)
+        return None, "DETERMINISTIC_FALLBACK", f"fallback_{quota_reason}"
 
     try:
         client = client_factory(api_key) if client_factory else genai.Client(api_key=api_key)

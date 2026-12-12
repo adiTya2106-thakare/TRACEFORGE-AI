@@ -20,9 +20,55 @@ import type {
   TradingViewStatusResponse,
 } from "../types";
 
+const ADMIN_TOKEN_KEY = "traceforge:adminToken";
+
+export function resolveApiBaseUrl(): string {
+  const raw = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (!raw) return "/api";
+  return raw.endsWith("/api") ? raw : `${raw}/api`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
+export function getBackendDocsUrl(): string {
+  const raw = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (!raw) return "/docs";
+  const root = raw.endsWith("/api") ? raw.slice(0, -4) : raw;
+  return `${root}/docs`;
+}
+
+export function getAdminToken(): string {
+  try {
+    return sessionStorage.getItem(ADMIN_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setAdminToken(token: string): void {
+  try {
+    if (token.trim()) {
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, token.trim());
+    } else {
+      sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export const api = axios.create({
-  baseURL: "/api",
+  baseURL: API_BASE_URL,
   timeout: 35000,
+});
+
+api.interceptors.request.use((config) => {
+  const token = getAdminToken();
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers["X-Admin-Token"] = token;
+  }
+  return config;
 });
 
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -118,7 +164,7 @@ export function getReportExportUrl(
   traceId: string,
   format: "pdf" | "json" | "html" = "pdf"
 ): string {
-  return `/api/reports/${encodeURIComponent(traceId)}/export?format=${format}`;
+  return `${API_BASE_URL}/reports/${encodeURIComponent(traceId)}/export?format=${format}`;
 }
 
 export async function loadDemoScenarios(forceReload = false) {

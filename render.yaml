@@ -1,0 +1,44 @@
+databases:
+  - name: traceforge-ai-db
+    databaseName: traceforge
+    user: traceforge_user
+    plan: free
+
+services:
+  - type: web
+    name: traceforge-ai-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: traceforge-ai-db
+          property: connectionString
+      - key: PUBLIC_DEMO_MODE
+        value: "true"
+      - key: ENABLE_SWAGGER_DOCS
+        value: "true"
+      - key: GEMINI_MODEL
+        value: "gemini-3.5-flash-lite"
+      - key: GEMINI_RPM_LIMIT
+        value: "12"
+      - key: GEMINI_DAILY_BUDGET
+        value: "250"
+      - key: PUBLIC_RATE_LIMIT_RPM
+        value: "30"
+      - key: CORS_ALLOW_ORIGIN_REGEX
+        value: "^https://[a-zA-Z0-9-]+\\.vercel\\.app$"
+      - key: ADMIN_API_TOKEN
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TRADINGVIEW_WEBHOOK_SECRET
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false

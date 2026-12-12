@@ -8,9 +8,11 @@ from app.config import (
     APP_NAME,
     APP_TAGLINE,
     APP_VERSION,
+    DATABASE_DIALECT,
     SAFETY_POLICY,
     get_gemini_config,
     is_gemini_configured,
+    is_public_demo_mode,
 )
 from app.database import get_db
 from app.models import Trace
@@ -40,6 +42,9 @@ def health_check(db: Session = Depends(get_db)):
         "version": APP_VERSION,
         "tagline": APP_TAGLINE,
         "database_connected": db_ok,
+        "database_dialect": DATABASE_DIALECT,
+        "environment": "production" if is_public_demo_mode() else "local",
+        "public_demo_mode": is_public_demo_mode(),
         "stored_traces": trace_count,
         "demo_mode": True,
         "gemini_configured": gemini_ok,

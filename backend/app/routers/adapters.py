@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.schemas import IngestResponseOut
+from app.security import enforce_rate_limit
 from app.services.adapters import (
     DeltaSimulatedRestAdapter,
     DeltaSimulatedRestOrderEvent,
@@ -45,7 +46,10 @@ def _process_adapted_event(db: Session, req) -> IngestResponseOut:
     )
 
 
-@router.post("/api/webhooks/tradingview")
+@router.post(
+    "/api/webhooks/tradingview",
+    dependencies=[Depends(enforce_rate_limit("webhook", multiplier=1))],
+)
 async def tradingview_webhook_endpoint(request: Request, db: Session = Depends(get_db)):
     """Receive TradingView-compatible JSON or text/plain webhooks safely."""
     raw = await request.body()
@@ -73,7 +77,10 @@ async def tradingview_webhook_endpoint(request: Request, db: Session = Depends(g
         raise HTTPException(status_code=401, detail=str(exc))
 
 
-@router.post("/api/webhooks/tradingview/test")
+@router.post(
+    "/api/webhooks/tradingview/test",
+    dependencies=[Depends(enforce_rate_limit("webhook_test", multiplier=1))],
+)
 async def tradingview_local_test(request: Request, db: Session = Depends(get_db)):
     """Trigger a clearly labelled local TradingView test webhook inside TRACEFORGE."""
     raw = await request.body()

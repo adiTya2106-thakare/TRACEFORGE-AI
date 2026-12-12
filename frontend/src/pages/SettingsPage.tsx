@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Cpu, Database, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { Cpu, Database, KeyRound, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
 import {
   fetchHealth,
   fetchSettings,
+  getAdminToken,
   resetDemoScenarios,
+  setAdminToken,
   updateSettings,
 } from "../api/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -21,6 +23,7 @@ export const SettingsPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [adminTokenInput, setAdminTokenInput] = useState(() => getAdminToken());
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -111,12 +114,13 @@ export const SettingsPage: React.FC = () => {
         <div className="rounded-2xl border border-[#D9DCD2] bg-white p-5">
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[#243D32]">
-              <Database className="h-4 w-4" /> SQLite Database
+              <Database className="h-4 w-4" /> Persistence ({(health?.database_dialect || "sqlite").toUpperCase()})
             </span>
             <StatusBadge value={health?.database_connected ? "HEALTHY" : "OFFLINE"} />
           </div>
           <p className="mt-2 font-mono text-xs text-[#68766D]">
-            {health?.stored_traces ?? 0} persisted traces
+            {health?.stored_traces ?? 0} persisted traces ·{" "}
+            {health?.public_demo_mode ? "Public Judge Demo Lock" : "Local Studio Mode"}
           </p>
         </div>
 
@@ -146,6 +150,43 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* Diagnostic Settings Form */}
+      <div className="rounded-2xl border border-[#D9DCD2] bg-white p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[#243D32]">
+              <KeyRound className="h-3.5 w-3.5" /> Operator Admin Token (Session-Only)
+            </div>
+            <p className="mt-0.5 text-xs text-[#68766D]">
+              Required only when deployed in Public Judge Demo Mode to unlock database resets or
+              settings writes. Never persisted to disk or Git.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="password"
+              value={adminTokenInput}
+              onChange={(e) => setAdminTokenInput(e.target.value)}
+              placeholder="Optional X-Admin-Token"
+              className="rounded-lg border border-[#D9DCD2] bg-[#F4F1E8]/60 px-3 py-1.5 font-mono text-xs text-[#172B23]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setAdminToken(adminTokenInput);
+                setNotice(
+                  adminTokenInput.trim()
+                    ? "Session Admin Token applied."
+                    : "Session Admin Token cleared."
+                );
+              }}
+              className="rounded-lg border border-[#243D32] bg-[#243D32] px-3 py-1.5 text-xs font-semibold text-[#D8F36A]"
+            >
+              Apply
+            </button>
+          </div>
+        </div>
+      </div>
+
       <form
         onSubmit={handleSave}
         className="rounded-2xl border border-[#D9DCD2] bg-white p-6 space-y-5"

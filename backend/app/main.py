@@ -5,10 +5,18 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.config import APP_NAME, APP_TAGLINE, APP_VERSION
+from app.config import (
+    APP_NAME,
+    APP_TAGLINE,
+    APP_VERSION,
+    get_cors_allowed_origins,
+    get_cors_origin_regex,
+    is_swagger_enabled,
+)
 from app.database import SessionLocal, init_db
 from app.routers import (
     adapters,
@@ -58,6 +66,7 @@ async def lifespan(_app: FastAPI):
         await delta_stream.stop()
 
 
+swagger_enabled = is_swagger_enabled()
 app = FastAPI(
     title=APP_NAME,
     version=APP_VERSION,
@@ -65,17 +74,26 @@ app = FastAPI(
         f"{APP_TAGLINE} — Forensic Intelligence Studio for algorithmic trading execution "
         "observability, root-cause diagnosis, deterministic replay, and Delta India market intelligence."
     ),
+    docs_url="/docs" if swagger_enabled else None,
+    redoc_url="/redoc" if swagger_enabled else None,
+    openapi_url="/openapi.json" if swagger_enabled else None,
     lifespan=lifespan,
 )
 
+
+@app.exception_handler(Exception)
+async def _safe_unhandled_exception(_request: Request, exc: Exception):
+    logger.error("Unhandled exception (%s)", type(exc).__name__)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error. Telemetry diagnostics remain read-only."},
+    )
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=get_cors_allowed_origins(),
+    allow_origin_regex=get_cors_origin_regex(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

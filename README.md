@@ -1,101 +1,151 @@
 # TRACEFORGE AI
 
-### The Black Box Execution Intelligence System for Algorithmic Trading
+**The Black Box Execution Intelligence System for Algorithmic Trading**  
+*Every trade has a story. Trace it.*
 
-> **Tagline:** Every signal has a story. Every execution has evidence. Every failure has an explanation.
+Built for the **Delta Exchange Algo Trading Innovation Challenge — Techfest, IIT Bombay** (AlgoHub modules: **Trading Bot** & **APIs**).
 
-TRACEFORGE AI is an AI-assisted, read-only execution observability and incident-forensics platform designed for algorithmic Futures & Options traders using TradingView webhooks and programmatic exchange APIs (built as a prototype for the **Techfest 2026–27 Delta Exchange Algo Trading Innovation Challenge**).
-
-Instead of digging through fragmented TradingView alerts, webhook gateway logs, authentication errors, rate-limit events, and exchange fills, TRACEFORGE AI binds every correlated event into a unified execution trace (`trc_delta_<id>`), reconstructs an exact chronological timeline, runs deterministic + evidence-grounded root-cause investigation, provides a side-by-side counterfactual replay laboratory, aggregates recurring cross-bot patterns, and exports audit-ready forensic reports.
-
----
-
-## Core Product Modules
-
-1. **Unified Execution Trace (`trc_delta_*`)** — Deterministic correlation across `signal_id`, `client_order_id`, `order_id`, and matching SHA-256 payload digests with idempotent ingestion and automatic credential redaction.
-2. **Execution Timeline Reconstruction** — Chronological event stream with inter-event deltas (`+ms`), stored precision preservation, out-of-order/missing-event warnings, and automatic first-deviation highlighting.
-3. **AI Root-Cause Investigator** — Evidence-grounded fault classification across `DUPLICATE_EXECUTION`, `AUTH`, `EXCHANGE`, `NETWORK`, `LIQUIDITY`, `SIGNAL`, `NO_INCIDENT`, and `UNKNOWN`, strictly separating `OBSERVED FACT`, `RULE-BASED FINDING`, `AI-GENERATED EXPLANATION`, and `SIMULATED COUNTERFACTUAL`.
-4. **Evidence-Backed Report Generator** — Forensic reports with expected vs actual outcomes, chronological event tables, SHA-256 hash comparisons, confidence explanations, JSON download, and print-friendly HTML/PDF export.
-5. **Deterministic Replay Engine** — Interactive playback (Play, Pause, Resume, Reset, Step +1, Speed `0.5x–4x`) comparing original execution against counterfactual safeguards alongside a simulated Level-2 order-book snapshot.
-6. **Recurring Pattern Intelligence** — Cross-trace aggregation of repeated webhook retries, duplicate order submissions, auth drift, HTTP 429 rate-limit hits, delayed acknowledgements, and partial fills.
+> **Strict Read-Only Forensic Layer:** TRACEFORGE AI connects to public market feeds and analyzes execution telemetry. It **never** places live orders, modifies positions, cancels exchange orders, or stores private exchange trading keys. All order execution traces and counterfactuals are simulated or logged diagnostic records.
 
 ---
 
-## Signature Demo: Phantom Double-Execution
+## Live Deployment & Repository Links
 
-- **Expected:** `BUY 2 BTC-PERP` (1 order)
-- **Observed:** Simulated acknowledgement latency (`2,600 ms`) causes the TradingView webhook sender to time out and retry an equivalent payload (identical SHA-256 digest). Without idempotency deduplication, the bot submits two orders (`ord_sim_btc_101`, `ord_sim_btc_102`), producing `4 BTC-PERP` total exposure.
-- **Counterfactual Replay:** Demonstrates how a 30-second idempotency window keyed on payload hash suppresses the duplicate retry and keeps exposure at `2 BTC-PERP`.
-
----
-
-## Tech Stack
-
-- **Backend:** Python, FastAPI, SQLAlchemy 2.x, Pydantic v2, SQLite, Uvicorn, Pytest
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Recharts, Lucide React, Axios
+- **GitHub Repository:** *(Added upon push — initially Private per owner security setting)*
+- **Public Frontend (Vercel):** *(Pending Vercel deployment approval)*
+- **Public Backend API & Swagger UI (Render):** *(Pending Render deployment approval)*
+- **Local Development URLs:** `http://127.0.0.1:5173/` (Studio UI) · `http://127.0.0.1:8000/docs` (Swagger API)
 
 ---
 
-## Installation & Setup (Windows PowerShell)
+## The Problem & Solution
 
-### 1. Backend Setup
+When an automated TradingView strategy executes through a trading bot and exchange APIs, failures and exposure anomalies span separate systems:
 
-```powershell
-cd "c:\Users\DELL\Downloads\TRACEFORGE AI"
-python -m venv backend\.venv
-backend\.venv\Scripts\python.exe -m pip install --upgrade pip
-backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+- **Silent Retry Double-Execution ("Phantom Double-Execution"):** HTTP gateway latency causes a webhook sender timeout and retry; without idempotency deduplication, two orders fill (`2 BTC-PERP` intended becomes `4 BTC-PERP` observed).
+- **Fragmented Logs:** Webhook receipts, HMAC authentication failures, HTTP `429` rate limits, partial fills, and order acknowledgements lack unified correlation.
+- **Unexplained Behavior:** Traders see duplicate positions or missed entries without evidence-backed diagnosis or counterfactual proof.
+
+**TRACEFORGE AI** binds every execution lifecycle under a deterministic `trc_delta_*` trace ID, reconstructs branching execution DAG timelines, applies deterministic root-cause rules + evidence-constrained Gemini AI explanations, simulates counterfactual outcomes, and exports audit-ready forensic PDF/JSON/HTML dossiers.
+
+---
+
+## Six Core Forensic Modules
+
+1. **Unified Execution Trace (`/app/traces`, `/app/traces/:id`):** Deterministic trace/event correlation, SHA-256 payload fingerprinting, and secret redaction.
+2. **Interactive Execution Reconstruction Graph (`/app/timeline/:id`):** Branching causal SVG DAG highlighting normal flows (Forest Green), anomalies/duplicate forks (Burnt Copper), selected nodes (Electric Lime), timestamp precision flags, and latency gaps.
+3. **Evidence-Grounded AI Investigator (`/app/investigations`, `/app/investigations/:id`):** Strictly separates `OBSERVED FACT`, `RULE-BASED FINDING`, `AI-GENERATED EXPLANATION` (Google Gemini SDK), and `SIMULATED COUNTERFACTUAL` with interactive event linking and deterministic fallback.
+4. **Forensic Report Centre (`/app/reports`, `/app/reports/:id`):** Generates downloadable PDF, JSON, and print-ready HTML incident reports.
+5. **Deterministic Replay & Scenario Laboratory (`/app/replay`, `/app/scenario-lab`):** Step-by-step playback comparing observed execution against counterfactual deduplication policies alongside synthetic L2 order-book context, plus live parameterized scenario simulation.
+6. **Recurring Pattern Intelligence (`/app/patterns`):** Computes repeat webhook retries, auth failures, rate-limit spikes, and per-bot reliability directly from database rows.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    TV["TradingView Alert / Webhook"] --> WH["FastAPI Webhook Receiver<br/>/api/webhooks/tradingview"]
+    DE["Delta Exchange India<br/>Public REST & WSS"] --> DM["Market Telemetry Service<br/>& Stale Detection"]
+    SIM["Scenario Lab &<br/>Demo Seeder"] --> COR["Deterministic Correlation<br/>& SHA-256 Fingerprinting"]
+    WH --> COR
+    COR --> DB[("PostgreSQL (Render)<br/>SQLite (Local)")]
+    DM --> DB
+    DB --> INV["Rule Engine +<br/>Evidence-Constrained Gemini AI"]
+    INV --> DB
+    DB --> REP["Replay Engine, Patterns<br/>& PDF/JSON/HTML Reports"]
+    DB --> WS["Live /ws/events Stream"]
+    WS --> UI["React + TypeScript Studio<br/>(Vercel / Vite)"]
+    REP --> UI
+    DM --> UI
 ```
 
-Start the FastAPI backend:
+---
 
-```powershell
-cd "c:\Users\DELL\Downloads\TRACEFORGE AI\backend"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+## External Integrations & Verified Behavior
+
+### Delta Exchange India (`api.india.delta.exchange` & `socket.india.delta.exchange`)
+- **Public REST:** `/v2/tickers/{symbol}`, `/v2/l2orderbook/{symbol}`, `/v2/trades/{symbol}`, `/v2/history/candles`, `/v2/products` (`200 OK`).
+- **Public WebSocket:** Empirical testing showed `wss://public-socket.india.delta.exchange` rejects `v2/ticker` subscriptions (`"subscription forbidden on this invalid channel"`), while **`wss://socket.india.delta.exchange`** streams `enable_heartbeat`, `v2/ticker`, `l2_orderbook`, and `all_trades` live.
+- **Testnet Check:** Official India Testnet public ticker (`https://cdn-ind.testnet.deltaex.org/v2/tickers/BTCUSD`) is reachable (`200 OK`); authenticated testnet order placement is intentionally disabled to preserve strict read-only safety.
+- **Offline Fallback:** `/app/markets` persists real snapshots so recorded snapshots can be inspected if venue connectivity drops (explicitly marked *NOT LIVE*).
+
+### TradingView Webhooks (`POST /api/webhooks/tradingview`)
+- Accepts `application/json` or `text/plain` JSON (64 KB payload cap), supports optional shared secret verification (`X-Webhook-Secret` header or JSON `passphrase`), and distinguishes `external_webhook` deliveries from `local_test` triggers (`/api/webhooks/tradingview/test`).
+
+### Gemini AI Integration (`gemini-3.5-flash-lite`)
+- Key (`GEMINI_API_KEY`) is read server-side from `backend/.env` locally or hosting environment variables in production — **never** stored in Git, frontend bundles, logs, or API responses.
+- Protected in production via `GeminiQuotaGuard` (configurable per-minute and daily call caps) with automatic `DETERMINISTIC_FALLBACK` when unavailable or quota-limited.
+
+---
+
+## Screenshots (Forensic Intelligence Studio)
+
+| Editorial Landing (`/`) | Intelligence Overview (`/app`) |
+| :---: | :---: |
+| ![Landing](COMPETITION_READY/screenshots/01_landing_page.png) | ![Overview](COMPETITION_READY/screenshots/02_overview_studio.png) |
+
+| Live Delta Markets (`/app/markets`) | Execution Graph (`/app/timeline/:id`) |
+| :---: | :---: |
+| ![Markets](COMPETITION_READY/screenshots/03_live_markets.png) | ![Graph](COMPETITION_READY/screenshots/06_execution_graph.png) |
+
+| Forensic Investigation (`/app/investigations/:id`) | Integrations & TradingView (`/app/integrations`) |
+| :---: | :---: |
+| ![Investigation](COMPETITION_READY/screenshots/05_investigation_detail.png) | ![Integrations](COMPETITION_READY/screenshots/10_integrations_tradingview.png) |
+
+---
+
+## Technology Stack
+
+- **Backend:** Python 3.11+, FastAPI, SQLAlchemy 2.x, Pydantic v2, Uvicorn, Google GenAI SDK, ReportLab, WebSockets, HTTPX, Pytest
+- **Database:** SQLite (`backend/data/traceforge.db` local) · PostgreSQL (`DATABASE_URL` via `psycopg2-binary` in production)
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, React Router v6, Recharts, Lucide React, `@fontsource` (`Space Grotesk`, `Manrope`, `IBM Plex Mono`), Vitest, Playwright
+
+---
+
+## Local Setup & Quick Launch (Windows)
+
+Double-click or run:
+```bat
+START_TRACEFORGE.bat
 ```
-
-### 2. Frontend Setup
-
-Open a second PowerShell terminal:
-
+Or start manually:
 ```powershell
-cd "c:\Users\DELL\Downloads\TRACEFORGE AI\frontend"
+# 1. Backend
+cd backend
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+copy .env.example .env   # Add GEMINI_API_KEY in backend\.env (optional; falls back deterministically)
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# 2. Frontend (separate terminal)
+cd frontend
 npm install
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
 ---
 
-## Local URLs
+## Production Deployment Architecture (Vercel + Render)
 
-- **Web Application (Frontend):** http://127.0.0.1:5173
-- **Backend API Base:** http://127.0.0.1:8000/api
-- **Interactive Swagger API Docs:** http://127.0.0.1:8000/docs
-
----
-
-## Running Automated Tests
-
-Run the full backend `pytest` suite:
-
-```powershell
-cd "c:\Users\DELL\Downloads\TRACEFORGE AI"
-backend\.venv\Scripts\python.exe -m pytest backend\tests -v
-```
-
-Run frontend TypeScript check and Vite production bundle:
-
-```powershell
-cd "c:\Users\DELL\Downloads\TRACEFORGE AI\frontend"
-npm run build
-```
+- **Frontend (`frontend/vercel.json`, `frontend/.env.example`):** Deployed as a Vite React SPA on Vercel with SPA refresh rewrites and security headers. Set `VITE_API_BASE_URL` and `VITE_WS_URL` pointing to the Render backend.
+- **Backend (`render.yaml`):** Deployed on Render Python Web Service (`uvicorn app.main:app --host 0.0.0.0 --port $PORT`) connected to Render PostgreSQL (`DATABASE_URL`), `PUBLIC_DEMO_MODE=true`, generated `ADMIN_API_TOKEN`, rate limiting (`PUBLIC_RATE_LIMIT_RPM=30`), and `GeminiQuotaGuard`.
+- **Free-Tier Considerations:** Render's Free Web Service spins down after ~15 minutes of inactivity (causing ~30–50s cold start on first request), and Render's Free PostgreSQL instance retains data persistently across deploys/restarts for its free retention window (30 days on Render Free tier). Local SQLite (`START_TRACEFORGE.bat`) remains a complete offline backup for live demonstrations.
 
 ---
 
-## Safety & Read-Only Posture
+## Automated Test Results
 
-TRACEFORGE AI is strictly **read-only diagnostic software** in this prototype:
-- Never places real trades, modifies positions, or cancels orders.
-- Never connects to live exchange accounts or stores API secrets.
-- Automatically redacts sensitive payload keys (`api_key`, `api_secret`, `authorization`, `signature`, `token`, etc.) prior to storage.
-- All configuration recommendations are advisory and require explicit human review/approval.
+- **Backend Pytest:** `backend\.venv\Scripts\python.exe -m pytest backend\tests -v` — covers correlation, duplicate detection, Gemini synthesis/fallback, Delta REST/WS, TradingView webhook auth, Replay/Reports/Patterns, PostgreSQL dialect migration, and public security rate/admin guards.
+- **Frontend Vitest & Production Build:** `cd frontend && npm test && npm run build` — verified cleanly (`7 passed`, `tsc -b && vite build` clean).
+- **Playwright End-to-End:** `backend\.venv\Scripts\python.exe backend\scripts\e2e_playwright.py` — desktop (`1440x900`) & mobile (`390x844`), zero console/page/API errors, PDF binary download verified.
+
+Full test logs and documentation are maintained inside [`COMPETITION_READY/`](COMPETITION_READY/README.md).
+
+---
+
+## Known Limitations
+
+- Simulated order executions (`ord_sim_*`) demonstrate integration risks and are never live exchange trades.
+- External TradingView alert delivery requires an active public HTTPS endpoint (`POST /api/webhooks/tradingview`); localhost environments rely on `local_test` alerts or an HTTPS reverse proxy/tunnel.
+- TRACEFORGE AI makes no claim of official endorsement by Delta Exchange or TradingView.
