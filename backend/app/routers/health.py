@@ -1,12 +1,20 @@
-"""Health and safety posture endpoints."""
+"""Health, AI engine status, WebSocket count, and safety posture endpoints."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.config import APP_NAME, APP_TAGLINE, APP_VERSION, SAFETY_POLICY
+from app.config import (
+    APP_NAME,
+    APP_TAGLINE,
+    APP_VERSION,
+    SAFETY_POLICY,
+    get_gemini_config,
+    is_gemini_configured,
+)
 from app.database import get_db
 from app.models import Trace
+from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/api", tags=["Health & System"])
 
@@ -21,6 +29,9 @@ def health_check(db: Session = Depends(get_db)):
         db_ok = False
         trace_count = 0
 
+    gemini_ok = is_gemini_configured()
+    _, gemini_model = get_gemini_config()
+
     return {
         "status": "ok" if db_ok else "degraded",
         "app_name": APP_NAME,
@@ -29,5 +40,10 @@ def health_check(db: Session = Depends(get_db)):
         "database_connected": db_ok,
         "stored_traces": trace_count,
         "demo_mode": True,
+        "gemini_configured": gemini_ok,
+        "gemini_model": gemini_model,
+        "ai_status": "gemini_ready" if gemini_ok else "deterministic_fallback",
+        "websocket_clients": ws_manager.client_count,
+        "websocket_endpoint": "/ws/events",
         "safety_policy": SAFETY_POLICY.model_dump(),
     }

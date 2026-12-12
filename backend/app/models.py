@@ -48,6 +48,16 @@ class Trace(Base):
         cascade="all, delete-orphan",
         order_by="ExecutionEvent.event_timestamp.asc(), ExecutionEvent.sequence_index.asc()",
     )
+    webhook_deliveries = relationship(
+        "WebhookDelivery",
+        back_populates="trace",
+        cascade="all, delete-orphan",
+    )
+    simulated_orders = relationship(
+        "SimulatedOrder",
+        back_populates="trace",
+        cascade="all, delete-orphan",
+    )
     incidents = relationship(
         "Incident",
         back_populates="trace",
@@ -83,6 +93,7 @@ class ExecutionEvent(Base):
     event_id = Column(String(64), unique=True, nullable=False, index=True)
     event_type = Column(String(64), nullable=False, index=True)
     sequence_index = Column(Integer, nullable=False, default=0)
+    branch_id = Column(String(64), nullable=False, default="main")
     bot_id = Column(String(64), nullable=False, index=True)
     instrument = Column(String(64), nullable=False, index=True)
     order_id = Column(String(64), nullable=True, index=True)
@@ -98,6 +109,52 @@ class ExecutionEvent(Base):
     evidence_summary = Column(Text, nullable=False, default="")
 
     trace = relationship("Trace", back_populates="events")
+
+
+class WebhookDelivery(Base):
+    __tablename__ = "webhook_deliveries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    delivery_id = Column(String(64), unique=True, nullable=False, index=True)
+    trace_id = Column(
+        String(64),
+        ForeignKey("traces.trace_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    event_id = Column(String(64), nullable=False, index=True)
+    attempt_number = Column(Integer, nullable=False, default=1)
+    payload_hash = Column(String(128), nullable=False, index=True)
+    ack_latency_ms = Column(Float, nullable=True)
+    deduplicated = Column(Boolean, nullable=False, default=False)
+    status = Column(String(32), nullable=False, default="RECEIVED")
+    received_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    trace = relationship("Trace", back_populates="webhook_deliveries")
+
+
+class SimulatedOrder(Base):
+    __tablename__ = "simulated_orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(String(64), unique=True, nullable=False, index=True)
+    trace_id = Column(
+        String(64),
+        ForeignKey("traces.trace_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    client_order_id = Column(String(64), nullable=True)
+    instrument = Column(String(64), nullable=False)
+    side = Column(String(16), nullable=False)
+    requested_qty = Column(Float, nullable=False, default=0.0)
+    filled_qty = Column(Float, nullable=False, default=0.0)
+    limit_price = Column(Float, nullable=True)
+    avg_fill_price = Column(Float, nullable=True)
+    status = Column(String(32), nullable=False, default="SUBMITTED")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    trace = relationship("Trace", back_populates="simulated_orders")
 
 
 class Incident(Base):
@@ -147,6 +204,7 @@ class InvestigationResult(Base):
         index=True,
     )
     fault_domain = Column(String(64), nullable=False, index=True)
+    investigation_mode = Column(String(64), nullable=False, default="DETERMINISTIC_RULES_ONLY")
     what_happened = Column(Text, nullable=False)
     expected_behavior = Column(Text, nullable=False)
     actual_behavior = Column(Text, nullable=False)
@@ -154,6 +212,11 @@ class InvestigationResult(Base):
     deviation_event_id = Column(String(64), nullable=True)
     likely_root_cause = Column(Text, nullable=False)
     evidence_items = Column(JSON, nullable=False, default=list)
+    supporting_event_ids = Column(JSON, nullable=False, default=list)
+    alternative_explanations = Column(JSON, nullable=False, default=list)
+    missing_evidence = Column(JSON, nullable=False, default=list)
+    evidence_strength = Column(String(32), nullable=False, default="MODERATE")
+    evidence_strength_criteria = Column(JSON, nullable=False, default=list)
     confidence_score = Column(Float, nullable=False, default=0.0)
     confidence_label = Column(String(32), nullable=False, default="MEDIUM")
     confidence_justification = Column(Text, nullable=False)
@@ -166,6 +229,32 @@ class InvestigationResult(Base):
 
     trace = relationship("Trace", back_populates="investigations")
     incident = relationship("Incident", back_populates="investigations")
+    evidence_refs = relationship(
+        "EvidenceReference",
+        back_populates="investigation",
+        cascade="all, delete-orphan",
+    )
+
+
+class EvidenceReference(Base):
+    __tablename__ = "evidence_references"
+
+    id = Column(Integer, primary_key=True, index=True)
+    reference_id = Column(String(64), unique=True, nullable=False, index=True)
+    investigation_id = Column(
+        String(64),
+        ForeignKey("investigation_results.investigation_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    event_id = Column(String(64), nullable=True, index=True)
+    label = Column(String(64), nullable=False)
+    title = Column(String(200), nullable=False)
+    detail = Column(Text, nullable=False)
+    payload_hash = Column(String(128), nullable=True)
+    event_timestamp = Column(String(64), nullable=True)
+
+    investigation = relationship("InvestigationResult", back_populates="evidence_refs")
 
 
 class ReplaySession(Base):
@@ -228,4 +317,18 @@ class PatternRecord(Base):
     severity = Column(String(32), nullable=False, default="MEDIUM")
     recommendation = Column(Text, nullable=False)
     evidence_note = Column(Text, nullable=False)
+    first_observed_at = Column(DateTime(timezone=True), nullable=True)
+    most_recent_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class AppSettings(Base):
+    __tablename__ = "app_settings"
+
+    id = Column(Integer, primary_key=True, default=1)
+    investigation_mode = Column(String(64), nullable=False, default="DETERMINISTIC_RULES_ONLY")
+    idempotency_window_sec = Column(Integer, nullable=False, default=30)
+    latency_warning_threshold_ms = Column(Integer, nullable=False, default=2000)
+    slippage_warning_bps = Column(Float, nullable=False, default=25.0)
+    judge_demo_mode = Column(Boolean, nullable=False, default=False)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

@@ -1,4 +1,4 @@
-"""Chronological execution timeline reconstruction and anomaly detection."""
+"""Chronological execution timeline reconstruction, branching paths, and anomaly detection."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.models import ExecutionEvent, Trace
 from app.schemas import TimelineEventNode, TimelineOut, TimelineWarning
 from app.services.correlation import ensure_utc
+from app.services.settings_service import get_or_create_settings
 
 
 EXPECTED_LIFECYCLE_CORE = [
@@ -20,14 +21,15 @@ EXPECTED_LIFECYCLE_CORE = [
     "ORDER_SUBMITTED",
 ]
 
-LATENCY_GAP_WARNING_MS = 2000.0
-
 
 def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
-    """Reconstruct chronological timeline without fabricating missing timestamps or order."""
+    """Reconstruct chronological timeline with branching support without fabricating missing data."""
     trace = db.query(Trace).filter(Trace.trace_id == trace_id).first()
     if not trace:
         return None
+
+    settings = get_or_create_settings(db)
+    latency_threshold_ms = float(settings.latency_warning_threshold_ms)
 
     events = (
         db.query(ExecutionEvent)
@@ -45,6 +47,8 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
             execution_result=trace.execution_result,
             total_events=0,
             total_duration_ms=0.0,
+            has_branching=False,
+            branches=["main"],
             first_deviation_event_id=None,
             warnings=[
                 TimelineWarning(
@@ -56,7 +60,6 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
             events=[],
         )
 
-    # Check sequence_index monotonicity vs timestamp order
     seq_ordered = sorted(events, key=lambda e: e.sequence_index)
     for idx in range(1, len(seq_ordered)):
         prev_ev = seq_ordered[idx - 1]
@@ -75,7 +78,6 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
                 )
             )
 
-    # Check missing core lifecycle stages if order was submitted
     event_types_present = {e.event_type for e in events}
     if "ORDER_SUBMITTED" in event_types_present:
         for required_stage in EXPECTED_LIFECYCLE_CORE:
@@ -104,24 +106,38 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
 
     nodes: list[TimelineEventNode] = []
     seen_webhook_hashes: dict[str, str] = {}
+    first_order_id: Optional[str] = None
     submitted_count = 0
     first_deviation_id: Optional[str] = None
     start_ts = ensure_utc(events[0].event_timestamp)
     prev_ts = start_ts
+    branches_seen: list[str] = []
 
     for idx, ev in enumerate(events):
         curr_ts = ensure_utc(ev.event_timestamp)
         elapsed_prev = 0.0 if idx == 0 else round((curr_ts - prev_ts).total_seconds() * 1000.0, 2)
         elapsed_start = round((curr_ts - start_ts).total_seconds() * 1000.0, 2)
+        if ev.order_id and first_order_id is None:
+            first_order_id = ev.order_id
 
-        if idx > 0 and elapsed_prev >= LATENCY_GAP_WARNING_MS:
+        branch = ev.branch_id or "main"
+        if branch == "main":
+            if ev.status in {"DUPLICATE", "DEDUPLICATED"}:
+                branch = "retry-branch-1"
+            elif ev.order_id and first_order_id and ev.order_id != first_order_id:
+                branch = "retry-branch-1"
+        if branch not in branches_seen:
+            branches_seen.append(branch)
+
+        if idx > 0 and elapsed_prev >= latency_threshold_ms:
             warnings.append(
                 TimelineWarning(
                     code="ELEVATED_LATENCY_GAP",
                     severity="WARNING",
                     message=(
                         f"Time gap of {elapsed_prev:.0f} ms observed between "
-                        f"{events[idx - 1].event_type} and {ev.event_type}."
+                        f"{events[idx - 1].event_type} and {ev.event_type} "
+                        f"(threshold: {latency_threshold_ms:.0f} ms)."
                     ),
                     affected_event_ids=[events[idx - 1].event_id, ev.event_id],
                 )
@@ -129,9 +145,12 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
 
         is_deviation = False
         deviation_reason: Optional[str] = None
+        payload = ev.sanitized_payload or {}
 
         if ev.event_type == "WEBHOOK_RECEIVED":
-            if ev.payload_hash in seen_webhook_hashes or ev.status == "DUPLICATE":
+            if ev.status == "DEDUPLICATED":
+                deviation_reason = "Duplicate webhook intercepted and suppressed by idempotency guard."
+            elif ev.payload_hash in seen_webhook_hashes or ev.status == "DUPLICATE":
                 is_deviation = True
                 deviation_reason = (
                     f"Duplicate webhook received with matching SHA-256 hash ({ev.payload_hash[:12]}...)"
@@ -151,6 +170,12 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
         elif ev.event_type == "ORDER_PARTIALLY_FILLED":
             is_deviation = True
             deviation_reason = "Partial fill left expected order quantity incomplete."
+        elif ev.event_type == "ORDER_FILLED" and isinstance(payload.get("slippage_bps"), (int, float)):
+            if abs(float(payload["slippage_bps"])) >= settings.slippage_warning_bps:
+                is_deviation = True
+                deviation_reason = (
+                    f"Fill price deviated by {payload['slippage_bps']} bps from expected benchmark."
+                )
 
         if is_deviation and first_deviation_id is None:
             first_deviation_id = ev.event_id
@@ -160,6 +185,7 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
                 event_id=ev.event_id,
                 event_type=ev.event_type,
                 sequence_index=ev.sequence_index,
+                branch_id=branch,
                 source=ev.source,
                 status=ev.status,
                 event_timestamp=curr_ts,
@@ -170,7 +196,7 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
                 elapsed_from_start_ms=elapsed_start,
                 order_id=ev.order_id,
                 payload_hash=ev.payload_hash,
-                sanitized_payload=ev.sanitized_payload or {},
+                sanitized_payload=payload,
                 correlation_info=ev.correlation_info or {},
                 related_event_ids=ev.related_event_ids or [],
                 evidence_summary=ev.evidence_summary,
@@ -189,6 +215,8 @@ def build_timeline(db: Session, trace_id: str) -> Optional[TimelineOut]:
         execution_result=trace.execution_result,
         total_events=len(nodes),
         total_duration_ms=total_duration,
+        has_branching=len(branches_seen) > 1,
+        branches=branches_seen or ["main"],
         first_deviation_event_id=first_deviation_id,
         warnings=warnings,
         events=nodes,

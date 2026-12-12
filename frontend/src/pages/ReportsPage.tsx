@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Download, ExternalLink, FileText, Printer } from "lucide-react";
+import { Download, ExternalLink, FileDown, FileText, Printer } from "lucide-react";
 import { fetchReportDetail, fetchReports } from "../api/client";
 import type { ReportDetail, ReportSummary } from "../types";
 import { EmptyState, ErrorState, LoadingState } from "../components/EmptyState";
@@ -72,6 +72,7 @@ export const ReportsPage: React.FC = () => {
   const p = detail?.report_payload || {};
   const rc = p.root_cause_findings || {};
   const conf = p.confidence_explanation || {};
+  const orderIds = p.order_identifiers || [];
 
   return (
     <div className="space-y-5">
@@ -81,12 +82,19 @@ export const ReportsPage: React.FC = () => {
             Forensic Incident Reports
           </h1>
           <p className="mt-1 text-sm text-[#94A3B8]">
-            Audit-ready execution evidence reports with JSON download and print-friendly HTML/PDF export.
+            Audit-ready execution evidence reports with binary PDF download, JSON export, and print-friendly HTML.
           </p>
         </div>
 
         {detail && (
           <div className="flex flex-wrap gap-2">
+            <a
+              href={`/api/reports/${detail.trace_id}/export?format=pdf`}
+              download={`${detail.trace_id}_report.pdf`}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#39BDF8] px-3 py-1.5 text-xs font-semibold text-[#080D18] hover:bg-[#5ecbfa]"
+            >
+              <FileDown className="h-3.5 w-3.5" /> Download PDF
+            </a>
             <a
               href={`/api/reports/${detail.trace_id}/export?format=json`}
               download={`${detail.trace_id}_report.json`}
@@ -104,16 +112,15 @@ export const ReportsPage: React.FC = () => {
             </a>
             <button
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#39BDF8] px-3 py-1.5 text-xs font-semibold text-[#080D18]"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#263449] bg-[#111B2D] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#39BDF8]"
             >
-              <Printer className="h-3.5 w-3.5" /> Print / Export PDF
+              <Printer className="h-3.5 w-3.5" /> Print Page
             </button>
           </div>
         )}
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Report list */}
         <div className="no-print lg:col-span-4 space-y-2.5">
           <div className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
             Generated Reports ({reports.length})
@@ -121,13 +128,14 @@ export const ReportsPage: React.FC = () => {
           {reports.map((r) => {
             const active = r.trace_id === selectedTraceId;
             return (
-              <div
+              <button
+                type="button"
                 key={r.report_id}
                 onClick={() => {
                   setSelectedTraceId(r.trace_id);
                   navigate(`/reports/${r.trace_id}`);
                 }}
-                className={`cursor-pointer rounded-lg border p-3.5 transition-colors ${
+                className={`w-full text-left cursor-pointer rounded-lg border p-3.5 transition-colors ${
                   active
                     ? "border-[#39BDF8] bg-[#172338]"
                     : "border-[#263449] bg-[#111B2D] hover:border-[#39BDF8]/40"
@@ -142,32 +150,38 @@ export const ReportsPage: React.FC = () => {
                   <span className="text-[#39BDF8]">{r.trace_id}</span>
                   <span>{r.instrument}</span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
 
-        {/* Report viewer */}
         <div className="lg:col-span-8">
-          {detail ? (
+          {detail && (
             <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-6 space-y-5">
               <div className="flex items-start justify-between gap-3 border-b border-[#263449] pb-4">
                 <div>
-                  <div className="flex items-center gap-2 text-xs font-mono text-[#39BDF8]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[#39BDF8]">
                     <FileText className="h-4 w-4" />
                     <span>{detail.report_id}</span>
                     <span>·</span>
                     <span>{detail.trace_id}</span>
+                    <span>·</span>
+                    <span className="text-[#94A3B8]">{p.investigation_mode || "DETERMINISTIC_RULES_ONLY"}</span>
                   </div>
                   <h2 className="mt-1 text-lg font-semibold text-[#F1F5F9]">{detail.title}</h2>
+                  <div className="mt-1 text-[11px] font-mono text-[#94A3B8]">
+                    Generated: {new Date(detail.generated_at).toISOString()}
+                  </div>
                 </div>
                 <StatusBadge value={detail.human_review_status} size="md" />
               </div>
 
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4 text-xs">
                 <div className="rounded border border-[#263449] bg-[#0B1220] p-2.5">
-                  <div className="text-[10px] uppercase text-[#94A3B8]">Category</div>
-                  <div className="mt-1 font-mono text-[#F1F5F9]">{detail.incident_category}</div>
+                  <div className="text-[10px] uppercase text-[#94A3B8]">Category / Severity</div>
+                  <div className="mt-1 font-mono text-[#F1F5F9]">
+                    {detail.incident_category} ({p.severity || "—"})
+                  </div>
                 </div>
                 <div className="rounded border border-[#263449] bg-[#0B1220] p-2.5">
                   <div className="text-[10px] uppercase text-[#94A3B8]">Instrument</div>
@@ -178,9 +192,9 @@ export const ReportsPage: React.FC = () => {
                   <div className="mt-1 font-mono text-[#F1F5F9]">{detail.bot_id}</div>
                 </div>
                 <div className="rounded border border-[#263449] bg-[#0B1220] p-2.5">
-                  <div className="text-[10px] uppercase text-[#94A3B8]">Confidence</div>
+                  <div className="text-[10px] uppercase text-[#94A3B8]">Evidence Strength</div>
                   <div className="mt-1 font-mono text-[#39BDF8]">
-                    {conf.label} ({Math.round((conf.score || 0) * 100)}%)
+                    {conf.evidence_strength || conf.label || "MODERATE"}
                   </div>
                 </div>
               </div>
@@ -203,11 +217,43 @@ export const ReportsPage: React.FC = () => {
                 </div>
               </div>
 
+              {orderIds.length > 0 && (
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8] mb-2">
+                    Order Identifiers ({orderIds.length})
+                  </h3>
+                  <div className="overflow-x-auto rounded border border-[#263449]">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-[#0B1220] text-[#94A3B8] uppercase">
+                        <tr>
+                          <th className="px-2.5 py-2">Order ID</th>
+                          <th className="px-2.5 py-2">Side</th>
+                          <th className="px-2.5 py-2">Requested</th>
+                          <th className="px-2.5 py-2">Filled</th>
+                          <th className="px-2.5 py-2">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#263449]">
+                        {orderIds.map((o: any) => (
+                          <tr key={o.order_id}>
+                            <td className="px-2.5 py-2 font-mono text-[#39BDF8]">{o.order_id}</td>
+                            <td className="px-2.5 py-2 font-mono">{o.side}</td>
+                            <td className="px-2.5 py-2 font-mono">{o.requested_qty}</td>
+                            <td className="px-2.5 py-2 font-mono">{o.filled_qty}</td>
+                            <td className="px-2.5 py-2"><StatusBadge value={o.status} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
               <div className="rounded border border-[#263449] bg-[#0B1220] p-4 space-y-2 text-xs">
                 <div className="font-semibold uppercase text-[#39BDF8]">Root-Cause Findings</div>
                 <p><strong className="text-[#94A3B8]">Deviation Point:</strong> {rc.deviation_point}</p>
                 <p><strong className="text-[#94A3B8]">Likely Root Cause:</strong> {rc.likely_root_cause}</p>
-                <p><strong className="text-[#94A3B8]">Confidence Justification:</strong> {conf.justification}</p>
+                <p><strong className="text-[#94A3B8]">Evidence Strength Justification:</strong> {conf.justification}</p>
               </div>
 
               <div>
@@ -244,7 +290,7 @@ export const ReportsPage: React.FC = () => {
 
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8] mb-2">
-                  Supporting Evidence & Payload Hash Comparisons
+                  Supporting Evidence ({(p.supporting_evidence || []).length})
                 </h3>
                 <div className="space-y-2">
                   {(p.supporting_evidence || []).map((item: any, i: number) => (
@@ -264,7 +310,7 @@ export const ReportsPage: React.FC = () => {
                 <p className="mt-1 text-[#F1F5F9]">{p.recommended_diagnostic_action}</p>
               </div>
             </div>
-          ) : null}
+          )}
         </div>
       </div>
     </div>

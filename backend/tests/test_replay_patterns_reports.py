@@ -24,14 +24,14 @@ def test_replay_patterns_and_reports(client):
     pat_res = client.get("/api/patterns")
     assert pat_res.status_code == 200
     pat = pat_res.json()
-    assert pat["total_traces_analyzed"] == 8
+    assert pat["total_traces_analyzed"] == 9
     pattern_types = {p["pattern_type"]: p["affected_trace_count"] for p in pat["patterns"]}
     assert pattern_types["REPEATED_WEBHOOK_RETRY"] >= 2
     assert pattern_types["RATE_LIMIT_REJECTION"] >= 2
 
-    # 4. Reports list, JSON export, and HTML export
+    # 4. Reports list, JSON export, HTML export, and real PDF export
     rpts = client.get("/api/reports").json()
-    assert len(rpts) == 8
+    assert len(rpts) == 9
 
     rpt_detail = client.get("/api/reports/trc_delta_phantom01").json()
     assert rpt_detail["incident_category"] == "DUPLICATE_EXECUTION"
@@ -45,6 +45,11 @@ def test_replay_patterns_and_reports(client):
     assert html_exp.status_code == 200
     assert "<html" in html_exp.text.lower()
     assert "Phantom Double-Execution" in html_exp.text
+
+    pdf_exp = client.get("/api/reports/trc_delta_phantom01/export?format=pdf")
+    assert pdf_exp.status_code == 200
+    assert pdf_exp.headers["content-type"] == "application/pdf"
+    assert pdf_exp.content.startswith(b"%PDF")
 
     # 5. Human review update propagates to report
     inv_id = rpt_detail["investigation_id"]

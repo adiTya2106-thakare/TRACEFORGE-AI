@@ -1,4 +1,4 @@
-"""Forensic reports and export endpoints."""
+"""Forensic reports and export endpoints (JSON, Print HTML, and Binary PDF)."""
 
 import json
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Report
 from app.schemas import ReportDetailOut, ReportSummaryOut
-from app.services.reports import generate_report_for_trace, render_report_html
+from app.services.reports import generate_report_for_trace, render_report_html, render_report_pdf
 
 router = APIRouter(prefix="/api/reports", tags=["Forensic Reports"])
 
@@ -30,12 +30,20 @@ def get_or_generate_report(trace_id: str, db: Session = Depends(get_db)):
 @router.get("/{trace_id}/export")
 def export_report(
     trace_id: str,
-    format: str = Query(default="json", pattern="^(json|html)$"),
+    format: str = Query(default="json", pattern="^(json|html|pdf)$"),
     db: Session = Depends(get_db),
 ):
     report = generate_report_for_trace(db, trace_id)
     if report is None:
         raise HTTPException(status_code=404, detail=f"Trace '{trace_id}' not found.")
+
+    if format == "pdf":
+        pdf_bytes = render_report_pdf(report)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{trace_id}_report.pdf"'},
+        )
 
     if format == "html":
         html_content = render_report_html(report)

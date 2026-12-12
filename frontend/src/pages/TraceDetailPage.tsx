@@ -135,11 +135,11 @@ export const TraceDetailPage: React.FC = () => {
           <div className="text-xs text-[#94A3B8]">{trace.observed_order_count} submitted order(s)</div>
         </div>
         <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-3.5">
-          <div className="text-[11px] uppercase text-[#94A3B8]">Correlated Events</div>
+          <div className="text-[11px] uppercase text-[#94A3B8]">Webhook Deliveries / Orders</div>
           <div className="mt-1 font-mono text-base font-semibold text-[#F1F5F9]">
-            {trace.event_count}
+            {trace.webhook_deliveries.length} WH · {trace.simulated_orders.length} Ord
           </div>
-          <div className="text-xs text-[#94A3B8]">Latest: {trace.latest_event_type || "—"}</div>
+          <div className="text-xs text-[#94A3B8]">{trace.event_count} total events</div>
         </div>
         <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-3.5">
           <div className="text-[11px] uppercase text-[#94A3B8]">Fault Classification</div>
@@ -147,10 +147,81 @@ export const TraceDetailPage: React.FC = () => {
             {trace.latest_investigation?.fault_domain || "NOT INVESTIGATED"}
           </div>
           <div className="text-xs text-[#94A3B8]">
-            Review: {trace.latest_investigation?.human_review_status || "—"}
+            Strength: {trace.latest_investigation?.evidence_strength || "—"}
           </div>
         </div>
       </div>
+
+      {/* Persisted Webhook Deliveries & Simulated Orders */}
+      {(trace.webhook_deliveries.length > 0 || trace.simulated_orders.length > 0) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-lg border border-[#263449] bg-[#111B2D] overflow-hidden">
+            <div className="border-b border-[#263449] px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
+              Webhook Deliveries ({trace.webhook_deliveries.length})
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#263449] bg-[#0B1220] text-[#94A3B8]">
+                  <tr>
+                    <th className="px-3 py-2">Attempt</th>
+                    <th className="px-3 py-2">Event ID</th>
+                    <th className="px-3 py-2">SHA-256 Fingerprint</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#263449]">
+                  {trace.webhook_deliveries.map((wh) => (
+                    <tr key={wh.delivery_id}>
+                      <td className="px-3 py-2 font-mono">#{wh.attempt_number}</td>
+                      <td className="px-3 py-2 font-mono text-[#39BDF8]">{wh.event_id}</td>
+                      <td className="px-3 py-2 font-mono text-[#94A3B8]">{wh.payload_hash.slice(0, 16)}…</td>
+                      <td className="px-3 py-2"><StatusBadge value={wh.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-[#263449] bg-[#111B2D] overflow-hidden">
+            <div className="border-b border-[#263449] px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
+              Simulated Orders ({trace.simulated_orders.length})
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#263449] bg-[#0B1220] text-[#94A3B8]">
+                  <tr>
+                    <th className="px-3 py-2">Order ID</th>
+                    <th className="px-3 py-2">Side</th>
+                    <th className="px-3 py-2">Req / Fill</th>
+                    <th className="px-3 py-2">Avg Price</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#263449]">
+                  {trace.simulated_orders.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-4 text-center text-[#94A3B8]">
+                        No simulated orders submitted (blocked pre-submission).
+                      </td>
+                    </tr>
+                  ) : (
+                    trace.simulated_orders.map((ord) => (
+                      <tr key={ord.order_id}>
+                        <td className="px-3 py-2 font-mono text-[#39BDF8]">{ord.order_id}</td>
+                        <td className="px-3 py-2 font-mono">{ord.side}</td>
+                        <td className="px-3 py-2 font-mono">{ord.requested_qty} / {ord.filled_qty}</td>
+                        <td className="px-3 py-2 font-mono text-[#94A3B8]">{ord.avg_fill_price ?? "—"}</td>
+                        <td className="px-3 py-2"><StatusBadge value={ord.status} /></td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Correlated Events Table */}
       <div className="rounded-lg border border-[#263449] bg-[#111B2D] overflow-hidden">
@@ -200,9 +271,9 @@ export const TraceDetailPage: React.FC = () => {
                         </div>
                       </div>
                       <div>
-                        <span className="text-[#94A3B8]">Order ID / Precision:</span>
+                        <span className="text-[#94A3B8]">Order ID / Branch / Precision:</span>
                         <div className="mt-0.5 font-mono text-[11px] text-[#F1F5F9]">
-                          {ev.order_id || "—"} · {ev.timestamp_precision}
+                          {ev.order_id || "—"} · {ev.branch_id} · {ev.timestamp_precision}
                           {ev.is_simulated_timestamp ? " [SIMULATED]" : ""}
                         </div>
                       </div>

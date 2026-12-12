@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.models import ExecutionEvent, InvestigationResult, ReplaySession, Trace
 from app.schemas import ReplayOut
 from app.services.correlation import ensure_utc
+from app.services.settings_service import get_or_create_settings
 
 
 def _build_synthetic_orderbook(trace: Trace) -> dict[str, Any]:
@@ -28,19 +29,19 @@ def _build_synthetic_orderbook(trace: Trace) -> dict[str, Any]:
         mid = 100.0
         tick = 0.5
 
-    is_liquidity_case = trace.execution_result == "PARTIAL_FILL"
+    is_liquidity_case = trace.execution_result in {"PARTIAL_FILL", "UNEXPECTED_SLIPPAGE"}
     if is_liquidity_case:
-        # Thin ask side demonstrating why a larger BUY order only partially filled
+        filled_base = trace.observed_qty if trace.observed_qty > 0 else trace.expected_qty * 0.4
         asks = [
-            {"price": round(mid + tick * 0.5, 2), "size": round(trace.observed_qty * 0.65, 3), "cumulative": round(trace.observed_qty * 0.65, 3), "note": "Top-of-book consumed"},
-            {"price": round(mid + tick * 1.5, 2), "size": round(max(trace.observed_qty * 0.35, 0.1), 3), "cumulative": round(trace.observed_qty, 3), "note": "Final fill inside slippage cap"},
-            {"price": round(mid + tick * 6.0, 2), "size": 1.2, "cumulative": round(trace.observed_qty + 1.2, 3), "note": "Beyond limit/slippage guard"},
-            {"price": round(mid + tick * 12.0, 2), "size": 3.5, "cumulative": round(trace.observed_qty + 4.7, 3), "note": "Deep resting ask"},
+            {"price": round(mid + tick * 0.5, 2), "size": round(filled_base * 0.45, 3), "cumulative": round(filled_base * 0.45, 3), "note": "Top-of-book consumed"},
+            {"price": round(mid + tick * 2.5, 2), "size": round(max(filled_base * 0.35, 0.1), 3), "cumulative": round(filled_base * 0.80, 3), "note": "Mid-level liquidity"},
+            {"price": round(mid + tick * 8.0, 2), "size": round(max(filled_base * 0.4, 0.5), 3), "cumulative": round(filled_base * 1.2, 3), "note": "High-slippage / beyond limit"},
+            {"price": round(mid + tick * 14.0, 2), "size": 3.5, "cumulative": round(filled_base * 1.2 + 3.5, 3), "note": "Deep resting ask"},
         ]
         bids = [
-            {"price": round(mid - tick * 0.5, 2), "size": 1.4, "cumulative": 1.4},
-            {"price": round(mid - tick * 1.5, 2), "size": 2.8, "cumulative": 4.2},
-            {"price": round(mid - tick * 3.0, 2), "size": 5.0, "cumulative": 9.2},
+            {"price": round(mid - tick * 0.5, 2), "size": 1.1, "cumulative": 1.1},
+            {"price": round(mid - tick * 2.0, 2), "size": 2.4, "cumulative": 3.5},
+            {"price": round(mid - tick * 4.5, 2), "size": 4.8, "cumulative": 8.3},
         ]
     else:
         asks = [
@@ -59,7 +60,7 @@ def _build_synthetic_orderbook(trace: Trace) -> dict[str, Any]:
     spread = round(asks[0]["price"] - bids[0]["price"], 2)
     return {
         "is_simulated": True,
-        "label": "SIMULATED L2 ORDER BOOK SNAPSHOT (Synthetic Exchange Depth)",
+        "label": "SIMULATED L2 ORDER BOOK SNAPSHOT (Synthetic Market Fixture — Not Live Exchange Depth)",
         "instrument": trace.instrument,
         "reference_mid_price": mid,
         "spread": spread,
@@ -74,6 +75,7 @@ def _serialize_event_for_replay(ev: ExecutionEvent, idx: int) -> dict[str, Any]:
         "step": idx + 1,
         "event_id": ev.event_id,
         "event_type": ev.event_type,
+        "branch_id": ev.branch_id or "main",
         "source": ev.source,
         "status": ev.status,
         "order_id": ev.order_id,
@@ -86,15 +88,30 @@ def _serialize_event_for_replay(ev: ExecutionEvent, idx: int) -> dict[str, Any]:
     }
 
 
-def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_domain: str) -> tuple[str, str, list[dict[str, Any]], dict[str, Any]]:
+def _build_counterfactual(
+    trace: Trace,
+    events: list[ExecutionEvent],
+    fault_domain: str,
+    idempotency_window_sec: int,
+) -> tuple[str, str, list[dict[str, Any]], dict[str, Any], list[str], list[str]]:
     original = [_serialize_event_for_replay(ev, i) for i, ev in enumerate(events)]
+    assumptions = [
+        "All replay calculations are deterministic given identical stored events and policy parameters.",
+        "Synthetic L2 order-book snapshots are fixed local fixtures representing depth regimes.",
+    ]
+    limitations = [
+        "Counterfactual sequences illustrate modeled policy outcomes and are NOT historical exchange facts.",
+        "Exchange queue priority, partial cancel races, and live market impact cannot be replicated locally.",
+    ]
 
     if fault_domain == "DUPLICATE_EXECUTION" or trace.execution_result == "DOUBLE_EXECUTED":
-        title = "Counterfactual: 30s Idempotency Deduplication Window Enabled"
+        title = f"Counterfactual: {idempotency_window_sec}s Idempotency Policy Enabled"
         description = (
-            "SIMULATED COUNTERFACTUAL (not historical fact): If the bot enforced a deterministic idempotency key "
-            "(SHA-256 payload hash + signal_id) within a 30-second window, the retried webhook would be acknowledged as "
-            "a duplicate without placing a second order."
+            f"SIMULATED COUNTERFACTUAL: With deterministic idempotency keyed on SHA-256 payload digest + signal_id "
+            f"within a {idempotency_window_sec}-second deduplication window, the retried webhook is rejected before placing a second order."
+        )
+        assumptions.append(
+            f"Assumes client retries carry equivalent canonical payload within {idempotency_window_sec}s of attempt #1."
         )
         seen_hashes: set[str] = set()
         suppressed_order_ids: set[str] = set()
@@ -109,20 +126,16 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
                     item["event_type"] = "WEBHOOK_DEDUPLICATED"
                     item["evidence_summary"] = (
                         f"Counterfactual: Idempotency guard matched SHA-256 {ev.payload_hash[:12]}... "
-                        "and returned HTTP 200 OK (already processed) without re-submitting."
+                        "and returned HTTP 200 OK (already processed) without submitting a second order."
                     )
                     cf_events.append(item)
                     step += 1
                     continue
                 seen_hashes.add(ev.payload_hash)
 
-            # Suppress downstream duplicate submission/ack/fill once second order appears
             if ev.event_type in {"BOT_DECISION", "AUTH_CHECK", "RATE_LIMIT_CHECK", "ORDER_SUBMITTED", "EXCHANGE_ACK", "ORDER_FILLED"}:
                 if ev.order_id and ev.order_id not in suppressed_order_ids:
-                    # Keep first order_id, suppress subsequent distinct order_ids
-                    existing_oids = {
-                        c.get("order_id") for c in cf_events if c.get("order_id")
-                    }
+                    existing_oids = {c.get("order_id") for c in cf_events if c.get("order_id")}
                     if existing_oids and ev.order_id not in existing_oids:
                         suppressed_order_ids.add(ev.order_id)
                         continue
@@ -146,16 +159,43 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
             "counterfactual_orders": 1,
             "prevented_excess_exposure": round(max(trace.observed_qty - trace.expected_qty, 0.0), 6),
         }
-        return title, description, cf_events, comparison
+        return title, description, cf_events, comparison, assumptions, limitations
+
+    if fault_domain == "SLIPPAGE" or trace.execution_result == "UNEXPECTED_SLIPPAGE":
+        title = "Counterfactual: Price-Capped IOC Limit / Sliced Execution"
+        description = (
+            "SIMULATED COUNTERFACTUAL: Replacing an unrestricted market order with a 15 bps price-capped limit or "
+            "2-slice TWAP protects execution price inside synthetic top-of-book depth."
+        )
+        cf_events = []
+        for item in original:
+            clone = dict(item)
+            clone["record_category"] = "SIMULATED COUNTERFACTUAL"
+            if clone["event_type"] == "ORDER_FILLED":
+                clone["evidence_summary"] = (
+                    f"Counterfactual: Limit cap prevented adverse sweep; simulated fill held within 12 bps of benchmark."
+                )
+                clone["status"] = "SUCCESS"
+            cf_events.append(clone)
+        comparison = {
+            "expected_qty": trace.expected_qty,
+            "observed_qty": trace.observed_qty,
+            "counterfactual_qty": trace.expected_qty,
+            "expected_orders": trace.expected_order_count,
+            "observed_orders": trace.observed_order_count,
+            "counterfactual_orders": 1,
+            "prevented_excess_exposure": 0.0,
+        }
+        return title, description, cf_events, comparison, assumptions, limitations
 
     if fault_domain == "AUTH" or trace.execution_result == "REJECTED_AUTH":
         title = "Counterfactual: Synchronized NTP Timestamp & Valid Credential Window"
         description = (
-            "SIMULATED COUNTERFACTUAL: With synchronized clock offset (<500ms) and valid non-expired signing state, "
-            "AUTH_CHECK passes and the single intended order proceeds to simulated submission and fill."
+            "SIMULATED COUNTERFACTUAL: With synchronized clock offset (<500ms) and valid signing state, "
+            "AUTH_CHECK passes and the single intended order proceeds to fill."
         )
         cf_events = []
-        for idx, item in enumerate(original):
+        for item in original:
             clone = dict(item)
             clone["record_category"] = "SIMULATED COUNTERFACTUAL"
             if clone["event_type"] == "AUTH_CHECK":
@@ -166,6 +206,7 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
             "step": len(cf_events) + 1,
             "event_id": f"cf_sub_{trace.trace_id[-6:]}",
             "event_type": "ORDER_SUBMITTED",
+            "branch_id": "main",
             "source": "AlgoBot",
             "status": "SUCCESS",
             "order_id": "ord_cf_sim_01",
@@ -180,6 +221,7 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
             "step": len(cf_events) + 1,
             "event_id": f"cf_fill_{trace.trace_id[-6:]}",
             "event_type": "ORDER_FILLED",
+            "branch_id": "main",
             "source": "DeltaExchangeSim",
             "status": "SUCCESS",
             "order_id": "ord_cf_sim_01",
@@ -199,12 +241,12 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
             "counterfactual_orders": 1,
             "prevented_excess_exposure": 0.0,
         }
-        return title, description, cf_events, comparison
+        return title, description, cf_events, comparison, assumptions, limitations
 
     if fault_domain == "EXCHANGE" or trace.execution_result == "REJECTED_RATE_LIMIT":
         title = "Counterfactual: Token-Bucket Pacing & Exponential Backoff"
         description = (
-            "SIMULATED COUNTERFACTUAL: With client-side request pacing keeping traffic under exchange rate limits, "
+            "SIMULATED COUNTERFACTUAL: With client-side request pacing keeping traffic under exchange quotas, "
             "RATE_LIMIT_CHECK passes without HTTP 429 rejection."
         )
         cf_events = []
@@ -228,12 +270,12 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
             "counterfactual_orders": 1,
             "prevented_excess_exposure": 0.0,
         }
-        return title, description, cf_events, comparison
+        return title, description, cf_events, comparison, assumptions, limitations
 
     if fault_domain == "LIQUIDITY" or trace.execution_result == "PARTIAL_FILL":
         title = "Counterfactual: TWAP Split / Wider Slippage Tolerance"
         description = (
-            "SIMULATED COUNTERFACTUAL: Splitting the order across two synthetic slices or widening slippage limit "
+            "SIMULATED COUNTERFACTUAL: Splitting the order across two synthetic slices or widening slippage tolerance "
             "absorbs deeper ask levels to complete the full expected quantity."
         )
         cf_events = []
@@ -256,7 +298,7 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
             "counterfactual_orders": 1,
             "prevented_excess_exposure": 0.0,
         }
-        return title, description, cf_events, comparison
+        return title, description, cf_events, comparison, assumptions, limitations
 
     if fault_domain == "NETWORK" or trace.execution_result == "DELAYED_ACK":
         title = "Counterfactual: Low-Latency Gateway Route (<150ms RTT)"
@@ -280,9 +322,8 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
             "counterfactual_orders": trace.observed_order_count,
             "prevented_excess_exposure": 0.0,
         }
-        return title, description, cf_events, comparison
+        return title, description, cf_events, comparison, assumptions, limitations
 
-    # Healthy or fallback
     title = "Baseline Verification (No Counterfactual Divergence Needed)"
     description = (
         "SIMULATED COUNTERFACTUAL: Execution already matched expected intent; replay verifies deterministic ordering."
@@ -297,7 +338,7 @@ def _build_counterfactual(trace: Trace, events: list[ExecutionEvent], fault_doma
         "counterfactual_orders": trace.observed_order_count,
         "prevented_excess_exposure": 0.0,
     }
-    return title, description, cf_events, comparison
+    return title, description, cf_events, comparison, assumptions, limitations
 
 
 def get_or_create_replay(db: Session, trace_id: str) -> Optional[ReplayOut]:
@@ -306,6 +347,7 @@ def get_or_create_replay(db: Session, trace_id: str) -> Optional[ReplayOut]:
     if not trace:
         return None
 
+    settings = get_or_create_settings(db)
     events = (
         db.query(ExecutionEvent)
         .filter(ExecutionEvent.trace_id == trace_id)
@@ -321,7 +363,9 @@ def get_or_create_replay(db: Session, trace_id: str) -> Optional[ReplayOut]:
     fault_domain = inv.fault_domain if inv else "UNKNOWN"
 
     original = [_serialize_event_for_replay(ev, i) for i, ev in enumerate(events)]
-    cf_title, cf_desc, cf_events, comparison = _build_counterfactual(trace, events, fault_domain)
+    cf_title, cf_desc, cf_events, comparison, assumptions, limitations = _build_counterfactual(
+        trace, events, fault_domain, settings.idempotency_window_sec
+    )
     orderbook = _build_synthetic_orderbook(trace)
 
     session = db.query(ReplaySession).filter(ReplaySession.trace_id == trace_id).first()
@@ -361,8 +405,10 @@ def get_or_create_replay(db: Session, trace_id: str) -> Optional[ReplayOut]:
         counterfactual_events=session.counterfactual_events,
         simulated_orderbook=session.simulated_orderbook,
         outcome_comparison=session.outcome_comparison,
+        assumptions=assumptions,
+        limitations=limitations,
         disclaimer=(
-            "Counterfactual sequences and order-book depths are simulated analytical comparisons — "
+            "Counterfactual sequences and order-book depths are deterministic simulated comparisons — "
             "never presented as actual historical exchange events."
         ),
     )

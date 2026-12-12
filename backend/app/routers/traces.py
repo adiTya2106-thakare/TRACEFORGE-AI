@@ -6,11 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ExecutionEvent, Incident, InvestigationResult, Trace
+from app.models import Trace
 from app.schemas import (
     EventIngestRequest,
-    ExecutionEventOut,
-    IncidentOut,
     IngestResponseOut,
     InvestigationOut,
     PaginatedTracesOut,
@@ -22,7 +20,7 @@ from app.services.investigator import investigate_trace
 from app.services.patterns import compute_pattern_intelligence
 from app.services.replay import get_or_create_replay
 from app.services.reports import generate_report_for_trace
-from app.services.serializers import serialize_trace_summary
+from app.services.serializers import serialize_trace_detail, serialize_trace_summary
 from app.services.timeline import build_timeline
 
 router = APIRouter(prefix="/api/traces", tags=["Execution Traces"])
@@ -88,7 +86,6 @@ def list_traces(
 def ingest_execution_event(req: EventIngestRequest, db: Session = Depends(get_db)):
     trace, ev, deduplicated, reason = ingest_event(db, req)
     if not deduplicated:
-        # Refresh investigation and patterns when terminal or abnormal event arrives
         if ev.status in {"ERROR", "FAILED", "DUPLICATE", "DELAYED", "WARNING"} or ev.event_type in {
             "ORDER_FILLED",
             "ORDER_PARTIALLY_FILLED",
@@ -113,28 +110,7 @@ def get_trace_detail(trace_id: str, db: Session = Depends(get_db)):
     trace = db.query(Trace).filter(Trace.trace_id == trace_id).first()
     if not trace:
         raise HTTPException(status_code=404, detail=f"Trace '{trace_id}' not found.")
-
-    events = (
-        db.query(ExecutionEvent)
-        .filter(ExecutionEvent.trace_id == trace_id)
-        .order_by(ExecutionEvent.event_timestamp.asc(), ExecutionEvent.sequence_index.asc())
-        .all()
-    )
-    incidents = db.query(Incident).filter(Incident.trace_id == trace_id).all()
-    inv = (
-        db.query(InvestigationResult)
-        .filter(InvestigationResult.trace_id == trace_id)
-        .order_by(InvestigationResult.created_at.desc())
-        .first()
-    )
-
-    summary = serialize_trace_summary(db, trace)
-    return TraceDetailOut(
-        **summary.model_dump(),
-        events=[ExecutionEventOut.model_validate(e) for e in events],
-        incidents=[IncidentOut.model_validate(i) for i in incidents],
-        latest_investigation=InvestigationOut.model_validate(inv) if inv else None,
-    )
+    return serialize_trace_detail(db, trace)
 
 
 @router.get("/{trace_id}/timeline", response_model=TimelineOut)

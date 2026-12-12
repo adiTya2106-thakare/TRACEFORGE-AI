@@ -1,14 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
+  Award,
+  Cpu,
+  Database,
   FileText,
   GitCommitHorizontal,
   LayoutDashboard,
   Menu,
   PlaySquare,
   Radar,
+  Radio,
   Search,
   Settings,
   ShieldCheck,
@@ -16,15 +20,16 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import { fetchDashboardSummary, fetchHealth, loadDemoScenarios } from "../api/client";
+import { fetchDashboardSummary, fetchHealth, fetchSettings, loadDemoScenarios, updateSettings } from "../api/client";
 import type { HealthResponse } from "../types";
+import { JudgeDemoBar } from "./JudgeDemoBar";
 
 const NAV_ITEMS = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/traces", label: "Execution Traces", icon: Activity },
   { to: "/investigations", label: "Investigations", icon: AlertTriangle },
   { to: "/timeline", label: "Timeline Explorer", icon: GitCommitHorizontal },
-  { to: "/replay", label: "Replay Lab", icon: PlaySquare },
+  { to: "/replay", label: "Replay & Scenario Lab", icon: PlaySquare },
   { to: "/patterns", label: "Pattern Intelligence", icon: Radar },
   { to: "/reports", label: "Reports", icon: FileText },
   { to: "/settings", label: "Settings", icon: Settings },
@@ -38,12 +43,17 @@ export const Layout: React.FC = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
+  const [judgeMode, setJudgeMode] = useState(false);
+  const [wsStatus, setWsStatus] = useState<"connecting" | "live" | "offline">("connecting");
+  const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
 
   const refreshChrome = async () => {
     try {
-      const [h, d] = await Promise.all([fetchHealth(), fetchDashboardSummary()]);
+      const [h, d, s] = await Promise.all([fetchHealth(), fetchDashboardSummary(), fetchSettings()]);
       setHealth(h);
       setOpenIncidents(d.metrics.total_incidents || 0);
+      setJudgeMode(s.judge_demo_mode);
     } catch {
       setHealth(null);
     }
@@ -57,6 +67,63 @@ export const Layout: React.FC = () => {
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("traceforge:refresh", handler);
+    };
+  }, []);
+
+  // Real-time WebSocket connection for newly ingested execution events
+  useEffect(() => {
+    let closedByUser = false;
+    let reconnectTimer: number | undefined;
+    let pingTimer: number | undefined;
+
+    const connectWs = () => {
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const wsUrl = `${protocol}//${window.location.host}/ws/events`;
+      setWsStatus("connecting");
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setWsStatus("live");
+        pingTimer = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send("ping");
+          }
+        }, 25000);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.type === "EVENT_INGESTED" || payload.type === "SIMULATION_COMPLETED") {
+            setLiveNotice(`Live WS: ${payload.trace_id} (${payload.event_type || payload.execution_result})`);
+            window.dispatchEvent(new CustomEvent("traceforge:refresh"));
+            window.setTimeout(() => setLiveNotice(null), 5000);
+          }
+        } catch {
+          // Ignore malformed WS frame safely
+        }
+      };
+
+      ws.onclose = () => {
+        if (pingTimer) window.clearInterval(pingTimer);
+        if (!closedByUser) {
+          setWsStatus("offline");
+          reconnectTimer = window.setTimeout(connectWs, 4000);
+        }
+      };
+
+      ws.onerror = () => {
+        setWsStatus("offline");
+      };
+    };
+
+    connectWs();
+    return () => {
+      closedByUser = true;
+      if (pingTimer) window.clearInterval(pingTimer);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      wsRef.current?.close();
     };
   }, []);
 
@@ -74,12 +141,27 @@ export const Layout: React.FC = () => {
   const handleQuickLoadDemo = async () => {
     setLoadingDemo(true);
     try {
-      await loadDemoScenarios(true);
+      await loadDemoScenarios(false);
       window.dispatchEvent(new CustomEvent("traceforge:refresh"));
     } finally {
       setLoadingDemo(false);
     }
   };
+
+  const toggleJudgeMode = async () => {
+    const next = !judgeMode;
+    setJudgeMode(next);
+    try {
+      await updateSettings({ judge_demo_mode: next });
+      if (next) navigate("/");
+    } catch {
+      // Keep UI responsive
+    }
+  };
+
+  const backendOnline = health?.status === "ok";
+  const dbConnected = health?.database_connected === true;
+  const geminiReady = health?.gemini_configured === true;
 
   const SidebarContent = (
     <div className="flex h-full flex-col justify-between bg-[#0B1220] border-r border-[#263449]">
@@ -150,12 +232,10 @@ export const Layout: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#080D18] text-[#F1F5F9] flex">
-      {/* Desktop sidebar */}
       <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">
         {SidebarContent}
       </aside>
 
-      {/* Mobile sidebar drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div className="w-64 h-full">{SidebarContent}</div>
@@ -163,10 +243,9 @@ export const Layout: React.FC = () => {
         </div>
       )}
 
-      {/* Main area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#263449] bg-[#0B1220]/95 px-4 py-2.5 backdrop-blur">
-          <div className="flex items-center gap-3 flex-1 max-w-xl">
+        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2.5 border-b border-[#263449] bg-[#0B1220]/95 px-4 py-2.5 backdrop-blur">
+          <div className="flex items-center gap-2.5 flex-1 max-w-md">
             <button
               onClick={() => setMobileOpen(true)}
               className="lg:hidden rounded-md border border-[#263449] bg-[#111B2D] p-1.5 text-[#94A3B8] hover:text-[#F1F5F9]"
@@ -181,57 +260,120 @@ export const Layout: React.FC = () => {
                 type="text"
                 value={searchId}
                 onChange={(e) => setSearchId(e.target.value)}
-                placeholder="Search trace ID (e.g. trc_delta_phantom01) or instrument..."
+                placeholder="Search trace ID or instrument..."
                 className="w-full rounded-md border border-[#263449] bg-[#111B2D] py-1.5 pl-9 pr-3 text-sm text-[#F1F5F9] placeholder-[#94A3B8]/70 focus:border-[#39BDF8] focus:outline-none"
               />
             </form>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5">
+            {liveNotice && (
+              <span className="hidden 2xl:inline-flex items-center gap-1 rounded border border-[#39BDF8]/40 bg-[#39BDF8]/10 px-2 py-1 font-mono text-[11px] text-[#39BDF8]">
+                {liveNotice}
+              </span>
+            )}
+
+            {/* Backend, DB, WebSocket, and AI live status indicators */}
+            <div
+              data-testid="status-backend"
+              title="FastAPI Backend Status"
+              className={`hidden xl:inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium ${
+                backendOnline
+                  ? "border-[#22C55E]/30 bg-[#111B2D] text-[#22C55E]"
+                  : "border-[#F05252]/40 bg-[#111B2D] text-[#F05252]"
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${backendOnline ? "bg-[#22C55E]" : "bg-[#F05252]"}`} />
+              <span>{backendOnline ? "API OK" : "API Off"}</span>
+            </div>
+
+            <div
+              data-testid="status-db"
+              title="SQLite Persistence Status"
+              className={`hidden xl:inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium ${
+                dbConnected
+                  ? "border-[#22C55E]/30 bg-[#111B2D] text-[#22C55E]"
+                  : "border-[#F05252]/40 bg-[#111B2D] text-[#F05252]"
+              }`}
+            >
+              <Database className="h-3 w-3" />
+              <span>{dbConnected ? "DB OK" : "DB Err"}</span>
+            </div>
+
+            <div
+              data-testid="status-ws"
+              title="WebSocket Live Event Stream"
+              className={`hidden md:inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium ${
+                wsStatus === "live"
+                  ? "border-[#39BDF8]/40 bg-[#111B2D] text-[#39BDF8]"
+                  : wsStatus === "connecting"
+                  ? "border-[#F5B942]/40 bg-[#111B2D] text-[#F5B942]"
+                  : "border-[#F05252]/40 bg-[#111B2D] text-[#F05252]"
+              }`}
+            >
+              <Radio className="h-3 w-3" />
+              <span>{wsStatus === "live" ? "WS Live" : wsStatus === "connecting" ? "WS..." : "WS Off"}</span>
+            </div>
+
+            <button
+              onClick={() => navigate("/settings")}
+              data-testid="status-ai"
+              title={
+                geminiReady
+                  ? `Google Gemini (${health?.gemini_model}) active`
+                  : "Running in Deterministic Fallback mode (set GEMINI_API_KEY in backend/.env to enable Gemini)"
+              }
+              className={`hidden lg:inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium ${
+                geminiReady
+                  ? "border-[#8B7CFF]/50 bg-[#8B7CFF]/15 text-[#8B7CFF]"
+                  : "border-[#F5B942]/40 bg-[#F5B942]/10 text-[#F5B942]"
+              }`}
+            >
+              <Cpu className="h-3 w-3" />
+              <span>{geminiReady ? "Gemini AI" : "Deterministic Fallback"}</span>
+            </button>
+
+            <button
+              onClick={toggleJudgeMode}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                judgeMode
+                  ? "border-[#8B7CFF] bg-[#8B7CFF]/20 text-[#F1F5F9]"
+                  : "border-[#8B7CFF]/40 bg-[#8B7CFF]/10 text-[#8B7CFF] hover:bg-[#8B7CFF]/20"
+              }`}
+            >
+              <Award className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{judgeMode ? "Judge ON" : "Judge Demo"}</span>
+            </button>
+
             <button
               onClick={() => navigate("/investigations")}
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
+              className={`hidden sm:inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium ${
                 openIncidents > 0
                   ? "border-[#F05252]/40 bg-[#F05252]/10 text-[#F05252]"
                   : "border-[#22C55E]/40 bg-[#22C55E]/10 text-[#22C55E]"
               }`}
             >
               <AlertTriangle className="h-3.5 w-3.5" />
-              <span>{openIncidents} Incidents</span>
+              <span>{openIncidents}</span>
             </button>
-
-            <div
-              className={`hidden md:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
-                health?.status === "ok"
-                  ? "border-[#22C55E]/30 bg-[#111B2D] text-[#22C55E]"
-                  : "border-[#F05252]/40 bg-[#111B2D] text-[#F05252]"
-              }`}
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  health?.status === "ok" ? "bg-[#22C55E]" : "bg-[#F05252]"
-                }`}
-              />
-              <span>{health?.status === "ok" ? "Engine Online" : "Offline"}</span>
-            </div>
 
             <button
               onClick={handleQuickLoadDemo}
               disabled={loadingDemo}
-              title="Reload synthetic demo scenarios"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-[#8B7CFF]/40 bg-[#8B7CFF]/10 px-2.5 py-1 text-xs font-medium text-[#8B7CFF] hover:bg-[#8B7CFF]/20 disabled:opacity-50"
+              title="Idempotently ensure demo scenarios are loaded"
+              className="hidden 2xl:inline-flex items-center gap-1 rounded-md border border-[#263449] bg-[#111B2D] px-2.5 py-1 text-xs font-medium text-[#39BDF8] hover:border-[#39BDF8]/60 disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>{loadingDemo ? "Loading..." : "Demo Mode"}</span>
+              <span>{loadingDemo ? "Loading..." : "Load Demo"}</span>
             </button>
 
             <div className="relative">
               <button
                 onClick={() => setProfileOpen((v) => !v)}
-                className="inline-flex items-center gap-2 rounded-md border border-[#263449] bg-[#111B2D] px-2.5 py-1 text-xs font-medium text-[#F1F5F9] hover:border-[#39BDF8]/50"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#263449] bg-[#111B2D] px-2.5 py-1 text-xs font-medium text-[#F1F5F9] hover:border-[#39BDF8]/50"
               >
                 <UserCheck className="h-3.5 w-3.5 text-[#39BDF8]" />
-                <span className="hidden sm:inline">AlgoOps Reviewer</span>
+                <span className="hidden sm:inline">AlgoOps</span>
               </button>
 
               {profileOpen && (
@@ -240,12 +382,24 @@ export const Layout: React.FC = () => {
                     AlgoHub Forensic Operator
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#94A3B8]">
-                    Techfest 2026–27 Prototype Session
+                    Techfest IIT Bombay — Round 2 Prototype
                   </div>
                   <div className="mt-2.5 border-t border-[#263449] pt-2.5 space-y-1.5 text-[11px] text-[#94A3B8]">
                     <div className="flex justify-between">
-                      <span>Execution Mode</span>
-                      <span className="text-[#22C55E] font-mono">READ_ONLY</span>
+                      <span>Backend / DB</span>
+                      <span className={backendOnline && dbConnected ? "text-[#22C55E] font-mono" : "text-[#F05252] font-mono"}>
+                        {backendOnline && dbConnected ? "CONNECTED" : "CHECK"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>WebSocket Stream</span>
+                      <span className="text-[#39BDF8] font-mono uppercase">{wsStatus}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>AI Engine</span>
+                      <span className={geminiReady ? "text-[#8B7CFF] font-mono" : "text-[#F5B942] font-mono"}>
+                        {geminiReady ? "GEMINI_READY" : "FALLBACK"}
+                      </span>
                     </div>
                     <div className="flex justify-between">
                       <span>Stored Traces</span>
@@ -260,7 +414,7 @@ export const Layout: React.FC = () => {
                       }}
                       className="flex-1 rounded border border-[#263449] bg-[#172338] py-1 text-xs text-[#39BDF8] hover:border-[#39BDF8]/50"
                     >
-                      Safety Settings
+                      Settings & AI Config
                     </button>
                   </div>
                 </div>
@@ -268,6 +422,8 @@ export const Layout: React.FC = () => {
             </div>
           </div>
         </header>
+
+        {judgeMode && <JudgeDemoBar onClose={toggleJudgeMode} />}
 
         <main className="flex-1 p-4 md:p-6 max-w-[1440px] w-full mx-auto">
           <Outlet />

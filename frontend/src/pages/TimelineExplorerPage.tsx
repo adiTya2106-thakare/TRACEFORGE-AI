@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   FileText,
+  GitBranch,
   PlaySquare,
   SearchCheck,
 } from "lucide-react";
@@ -70,6 +71,12 @@ export const TimelineExplorerPage: React.FC = () => {
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const selectAndScrollToNode = (eventId: string) => {
+    setExpanded((prev) => ({ ...prev, [eventId]: true }));
+    const el = document.getElementById(`timeline-node-${eventId}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
   if (loading) return <LoadingState message="Reconstructing chronological execution timeline..." />;
   if (error) return <ErrorState message={error} />;
 
@@ -91,6 +98,16 @@ export const TimelineExplorerPage: React.FC = () => {
     return "bg-[#22C55E] border-[#22C55E]";
   };
 
+  const flowNodeStyle = (status: string, isDeviation: boolean) => {
+    if (isDeviation || status === "ERROR" || status === "FAILED")
+      return "border-[#F05252] bg-[#F05252]/10 text-[#F1F5F9]";
+    if (status === "WARNING" || status === "DELAYED" || status === "DUPLICATE")
+      return "border-[#F5B942] bg-[#F5B942]/10 text-[#F1F5F9]";
+    if (status === "DEDUPLICATED")
+      return "border-[#8B7CFF] bg-[#8B7CFF]/15 text-[#F1F5F9]";
+    return "border-[#22C55E]/50 bg-[#172338] text-[#F1F5F9]";
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -99,12 +116,13 @@ export const TimelineExplorerPage: React.FC = () => {
             Execution Timeline Explorer
           </h1>
           <p className="mt-1 text-sm text-[#94A3B8]">
-            Chronological reconstruction preserving stored timestamp precision and flagging any missing or out-of-order events.
+            Visual execution flow, branching retry lanes, stored timestamp precision, and integrity anomaly detection.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
+            aria-label="Select trace for timeline"
             value={selectedId}
             onChange={(e) => {
               setSelectedId(e.target.value);
@@ -167,10 +185,68 @@ export const TimelineExplorerPage: React.FC = () => {
               </div>
             </div>
             <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-3">
-              <div className="text-[10px] uppercase text-[#94A3B8]">First Deviation Event</div>
-              <div className="mt-1 font-mono text-sm font-semibold text-[#F05252]">
-                {timeline.first_deviation_event_id || "None Detected"}
+              <div className="text-[10px] uppercase text-[#94A3B8]">Execution Paths</div>
+              <div className="mt-1 font-mono text-sm font-semibold text-[#8B7CFF]">
+                {timeline.has_branching ? `${timeline.branches.length} Branching Paths` : "Single Linear Path"}
               </div>
+            </div>
+          </div>
+
+          {/* Visual Execution Flow & Branching Diagram */}
+          <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#39BDF8]">
+                <GitBranch className="h-4 w-4" />
+                <span>Visual Execution Flow Diagram (Click any node to inspect)</span>
+              </div>
+              {timeline.has_branching && (
+                <span className="rounded border border-[#F05252]/40 bg-[#F05252]/10 px-2 py-0.5 font-mono text-[10px] text-[#F05252]">
+                  BRANCHING DETECTED: {timeline.branches.join(" ⇄ ")}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-3 overflow-x-auto pb-1">
+              {timeline.branches.map((branchName) => {
+                const branchNodes = timeline.events.filter((e) => (e.branch_id || "main") === branchName);
+                return (
+                  <div key={branchName} className="rounded border border-[#263449] bg-[#0B1220] p-3">
+                    <div className="mb-2 flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-[#94A3B8]">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          branchName === "main" ? "bg-[#39BDF8]" : "bg-[#F05252]"
+                        }`}
+                      />
+                      <span>Path: {branchName === "main" ? "Main Execution Lane" : `Branch (${branchName})`}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+                      {branchNodes.map((n, idx) => (
+                        <React.Fragment key={n.event_id}>
+                          <button
+                            type="button"
+                            onClick={() => selectAndScrollToNode(n.event_id)}
+                            className={`rounded border px-2.5 py-1.5 text-left text-[11px] shrink-0 transition-transform hover:scale-[1.02] ${flowNodeStyle(
+                              n.status,
+                              n.is_deviation_point
+                            )}`}
+                          >
+                            <div className="font-mono text-[10px] text-[#94A3B8]">
+                              #{n.sequence_index} · {n.source}
+                            </div>
+                            <div className="font-semibold">{n.event_type}</div>
+                            {n.order_id && (
+                              <div className="font-mono text-[10px] text-[#39BDF8]">{n.order_id}</div>
+                            )}
+                          </button>
+                          {idx < branchNodes.length - 1 && (
+                            <span className="text-[#94A3B8] font-mono text-xs shrink-0">→</span>
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -202,8 +278,7 @@ export const TimelineExplorerPage: React.FC = () => {
               {timeline.events.map((node, index) => {
                 const isOpen = !!expanded[node.event_id];
                 return (
-                  <div key={node.event_id} className="relative">
-                    {/* Node dot */}
+                  <div key={node.event_id} id={`timeline-node-${node.event_id}`} className="relative">
                     <span
                       className={`absolute -left-[22px] top-4 h-3.5 w-3.5 rounded-full border-2 ring-4 ring-[#111B2D] ${nodeDotColor(
                         node.status,
@@ -237,6 +312,11 @@ export const TimelineExplorerPage: React.FC = () => {
                                 {node.event_type}
                               </span>
                               <StatusBadge value={node.status} />
+                              {node.branch_id !== "main" && (
+                                <span className="rounded border border-[#8B7CFF]/40 bg-[#8B7CFF]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#8B7CFF]">
+                                  {node.branch_id}
+                                </span>
+                              )}
                               {node.is_deviation_point && (
                                 <span className="rounded bg-[#F05252]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#F05252]">
                                   DEVIATION POINT

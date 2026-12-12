@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models import ExecutionEvent, Incident, PatternRecord, Trace
 from app.schemas import PatternIntelligenceOut, PatternOut
 from app.services.correlation import ensure_utc
+from app.services.settings_service import get_or_create_settings
 
 
 PATTERN_CATALOG = {
@@ -50,11 +52,18 @@ PATTERN_CATALOG = {
         "description": "Orders filled below intended quantity due to thin top-of-book depth or tight slippage guards.",
         "recommendation": "Advisory: Review order sizing vs top-of-book depth and evaluate sliced execution.",
     },
+    "UNEXPECTED_SLIPPAGE": {
+        "title": "Unexpected Execution Slippage",
+        "severity": "HIGH",
+        "description": "Market orders filled with adverse price slippage exceeding configured basis-point tolerance.",
+        "recommendation": "Advisory: Replace open market orders with price-capped IOC limits or sliced execution.",
+    },
 }
 
 
 def compute_pattern_intelligence(db: Session) -> PatternIntelligenceOut:
     """Aggregate real stored traces, events, and incidents into pattern records without inventing trends."""
+    settings = get_or_create_settings(db)
     traces = db.query(Trace).all()
     incidents = db.query(Incident).all()
     events = db.query(ExecutionEvent).all()
@@ -65,15 +74,20 @@ def compute_pattern_intelligence(db: Session) -> PatternIntelligenceOut:
 
     pattern_hits: dict[str, set[str]] = defaultdict(set)
     pattern_bots: dict[str, set[str]] = defaultdict(set)
+    pattern_times: dict[str, list[datetime]] = defaultdict(list)
 
     for trace in traces:
         evs = events_by_trace.get(trace.trace_id, [])
         wh_hashes: set[str] = set()
         has_dup_wh = False
         has_delay = False
+        has_slippage = False
+        trace_ts = ensure_utc(trace.started_at)
+
         for ev in evs:
+            payload = ev.sanitized_payload or {}
             if ev.event_type == "WEBHOOK_RECEIVED":
-                if ev.payload_hash in wh_hashes or ev.status == "DUPLICATE":
+                if (ev.payload_hash in wh_hashes or ev.status == "DUPLICATE") and ev.status != "DEDUPLICATED":
                     has_dup_wh = True
                 wh_hashes.add(ev.payload_hash)
             if ev.status == "DELAYED":
@@ -81,27 +95,39 @@ def compute_pattern_intelligence(db: Session) -> PatternIntelligenceOut:
             if ev.event_type == "AUTH_CHECK" and ev.status in {"ERROR", "FAILED"}:
                 pattern_hits["AUTH_FAILURE"].add(trace.trace_id)
                 pattern_bots["AUTH_FAILURE"].add(trace.bot_id)
+                pattern_times["AUTH_FAILURE"].append(trace_ts)
             if (ev.event_type == "RATE_LIMIT_CHECK" and ev.status in {"ERROR", "FAILED"}) or (
                 ev.event_type == "ORDER_REJECTED"
-                and any(k in str((ev.sanitized_payload or {}).get("reason", "")).lower() for k in ("rate", "429"))
+                and any(k in str(payload.get("reason", "")).lower() for k in ("rate", "429"))
             ):
                 pattern_hits["RATE_LIMIT_REJECTION"].add(trace.trace_id)
                 pattern_bots["RATE_LIMIT_REJECTION"].add(trace.bot_id)
+                pattern_times["RATE_LIMIT_REJECTION"].append(trace_ts)
             if ev.event_type == "ORDER_PARTIALLY_FILLED":
                 pattern_hits["PARTIAL_FILL"].add(trace.trace_id)
                 pattern_bots["PARTIAL_FILL"].add(trace.bot_id)
+                pattern_times["PARTIAL_FILL"].append(trace_ts)
+            if ev.event_type == "ORDER_FILLED" and isinstance(payload.get("slippage_bps"), (int, float)):
+                if abs(float(payload["slippage_bps"])) >= settings.slippage_warning_bps:
+                    has_slippage = True
 
         if has_dup_wh:
             pattern_hits["REPEATED_WEBHOOK_RETRY"].add(trace.trace_id)
             pattern_bots["REPEATED_WEBHOOK_RETRY"].add(trace.bot_id)
+            pattern_times["REPEATED_WEBHOOK_RETRY"].append(trace_ts)
         if trace.observed_order_count > trace.expected_order_count or trace.execution_result == "DOUBLE_EXECUTED":
             pattern_hits["DUPLICATE_ORDER_SUBMISSION"].add(trace.trace_id)
             pattern_bots["DUPLICATE_ORDER_SUBMISSION"].add(trace.bot_id)
+            pattern_times["DUPLICATE_ORDER_SUBMISSION"].append(trace_ts)
         if has_delay or trace.execution_result == "DELAYED_ACK":
             pattern_hits["DELAYED_ACK"].add(trace.trace_id)
             pattern_bots["DELAYED_ACK"].add(trace.bot_id)
+            pattern_times["DELAYED_ACK"].append(trace_ts)
+        if has_slippage or trace.execution_result == "UNEXPECTED_SLIPPAGE":
+            pattern_hits["UNEXPECTED_SLIPPAGE"].add(trace.trace_id)
+            pattern_bots["UNEXPECTED_SLIPPAGE"].add(trace.bot_id)
+            pattern_times["UNEXPECTED_SLIPPAGE"].append(trace_ts)
 
-    # Persist current PatternRecord snapshot in SQLite
     db.query(PatternRecord).delete()
     stored_patterns: list[PatternRecord] = []
     for ptype, trace_ids in pattern_hits.items():
@@ -109,6 +135,7 @@ def compute_pattern_intelligence(db: Session) -> PatternIntelligenceOut:
             continue
         meta = PATTERN_CATALOG[ptype]
         count = len(trace_ids)
+        times = sorted(pattern_times[ptype])
         evidence_note = (
             f"Observed across {count} stored trace(s)."
             if count >= 2
@@ -125,6 +152,8 @@ def compute_pattern_intelligence(db: Session) -> PatternIntelligenceOut:
             severity=meta["severity"],
             recommendation=meta["recommendation"],
             evidence_note=evidence_note,
+            first_observed_at=times[0] if times else None,
+            most_recent_at=times[-1] if times else None,
         )
         db.add(rec)
         stored_patterns.append(rec)
@@ -135,7 +164,6 @@ def compute_pattern_intelligence(db: Session) -> PatternIntelligenceOut:
 
     stored_patterns.sort(key=lambda r: r.affected_trace_count, reverse=True)
 
-    # Category counts
     cat_counts_map: dict[str, int] = defaultdict(int)
     for inc in incidents:
         cat_counts_map[inc.category] += 1
@@ -144,7 +172,6 @@ def compute_pattern_intelligence(db: Session) -> PatternIntelligenceOut:
         for k, v in sorted(cat_counts_map.items(), key=lambda x: x[1], reverse=True)
     ]
 
-    # Time distribution (grouped by UTC hour bucket from stored incident detected_at)
     hour_buckets: dict[str, int] = defaultdict(int)
     for inc in incidents:
         bucket = ensure_utc(inc.detected_at).strftime("%Y-%m-%d %H:00")
@@ -154,7 +181,6 @@ def compute_pattern_intelligence(db: Session) -> PatternIntelligenceOut:
         for k, v in sorted(hour_buckets.items())
     ]
 
-    # Bot breakdown
     bot_map: dict[str, dict[str, Any]] = defaultdict(lambda: {"bot_id": "", "traces": 0, "incidents": 0})
     for t in traces:
         bot_map[t.bot_id]["bot_id"] = t.bot_id

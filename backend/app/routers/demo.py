@@ -1,4 +1,4 @@
-"""Demo data load and reset endpoints."""
+"""Demo data load (idempotent by default) and reset endpoints."""
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/demo", tags=["Demo Scenarios"])
 
 @router.post("/load")
 def load_demo(
-    force_reload: bool = Query(default=True),
+    force_reload: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
     return load_demo_data(db, force_reload=force_reload)

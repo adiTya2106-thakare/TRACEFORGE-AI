@@ -1,13 +1,20 @@
 """Application configuration and safety constants for TRACEFORGE AI."""
 
+import os
 from pathlib import Path
+from dotenv import load_dotenv
 from pydantic import BaseModel
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+ENV_FILE = BASE_DIR / ".env"
+if ENV_FILE.exists():
+    load_dotenv(dotenv_path=ENV_FILE, override=False)
+
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = DATA_DIR / "traceforge.db"
+DB_PATH = Path(os.getenv("TRACEFORGE_DB_PATH", str(DATA_DIR / "traceforge.db")))
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
 class SafetyPolicy(BaseModel):
@@ -31,11 +38,29 @@ class SafetyPolicy(BaseModel):
         "passphrase",
         "token",
         "cookie",
+        "gemini_api_key",
     )
 
 
 SAFETY_POLICY = SafetyPolicy()
 APP_NAME = "TRACEFORGE AI"
-APP_VERSION = "1.0.0-prototype"
-APP_TAGLINE = "Every signal has a story. Every execution has evidence. Every failure has an explanation."
+APP_VERSION = "2.1.0-live"
+APP_TAGLINE = "Every Trade Has a Story. Trace It."
 DATABASE_URL = f"sqlite:///{DB_PATH.as_posix()}"
+
+# Google Gemini SDK configuration (server-side only; never exposed to browser)
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+
+def get_gemini_config() -> tuple[str, str]:
+    """Read GEMINI_API_KEY and GEMINI_MODEL dynamically from environment / backend/.env."""
+    if ENV_FILE.exists():
+        load_dotenv(dotenv_path=ENV_FILE, override=False)
+    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    model = (os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    return api_key, model
+
+
+def is_gemini_configured() -> bool:
+    api_key, _ = get_gemini_config()
+    return bool(api_key)

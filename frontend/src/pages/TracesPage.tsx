@@ -158,6 +158,7 @@ export const TracesPage: React.FC = () => {
           <option value="REJECTED_RATE_LIMIT">REJECTED_RATE_LIMIT</option>
           <option value="DELAYED_ACK">DELAYED_ACK</option>
           <option value="PARTIAL_FILL">PARTIAL_FILL</option>
+          <option value="UNEXPECTED_SLIPPAGE">UNEXPECTED_SLIPPAGE</option>
           <option value="SUCCESS">SUCCESS</option>
         </select>
 

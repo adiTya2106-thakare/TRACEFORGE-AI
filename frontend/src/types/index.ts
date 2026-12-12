@@ -16,6 +16,11 @@ export interface HealthResponse {
   database_connected: boolean;
   stored_traces: number;
   demo_mode: boolean;
+  gemini_configured: boolean;
+  gemini_model: string;
+  ai_status: "gemini_ready" | "deterministic_fallback";
+  websocket_clients: number;
+  websocket_endpoint: string;
   safety_policy: SafetyPolicy;
 }
 
@@ -25,6 +30,7 @@ export interface ExecutionEvent {
   event_id: string;
   event_type: string;
   sequence_index: number;
+  branch_id: string;
   bot_id: string;
   instrument: string;
   order_id: string | null;
@@ -38,6 +44,32 @@ export interface ExecutionEvent {
   correlation_info: Record<string, unknown>;
   related_event_ids: string[];
   evidence_summary: string;
+}
+
+export interface WebhookDelivery {
+  delivery_id: string;
+  trace_id: string;
+  event_id: string;
+  attempt_number: number;
+  payload_hash: string;
+  ack_latency_ms: number | null;
+  deduplicated: boolean;
+  status: string;
+  received_at: string;
+}
+
+export interface SimulatedOrder {
+  order_id: string;
+  trace_id: string;
+  client_order_id: string | null;
+  instrument: string;
+  side: string;
+  requested_qty: number;
+  filled_qty: number;
+  limit_price: number | null;
+  avg_fill_price: number | null;
+  status: string;
+  created_at: string;
 }
 
 export interface EvidenceItem {
@@ -58,6 +90,7 @@ export interface Investigation {
   trace_id: string;
   incident_id: string | null;
   fault_domain: string;
+  investigation_mode: string;
   what_happened: string;
   expected_behavior: string;
   actual_behavior: string;
@@ -65,6 +98,11 @@ export interface Investigation {
   deviation_event_id: string | null;
   likely_root_cause: string;
   evidence_items: EvidenceItem[];
+  supporting_event_ids: string[];
+  alternative_explanations: string[];
+  missing_evidence: string[];
+  evidence_strength: string;
+  evidence_strength_criteria: string[];
   confidence_score: number;
   confidence_label: string;
   confidence_justification: string;
@@ -115,6 +153,8 @@ export interface Incident {
 
 export interface TraceDetail extends TraceSummary {
   events: ExecutionEvent[];
+  webhook_deliveries: WebhookDelivery[];
+  simulated_orders: SimulatedOrder[];
   incidents: Incident[];
   latest_investigation: Investigation | null;
 }
@@ -131,6 +171,7 @@ export interface TimelineNode {
   event_id: string;
   event_type: string;
   sequence_index: number;
+  branch_id: string;
   source: string;
   status: string;
   event_timestamp: string;
@@ -163,6 +204,8 @@ export interface TimelineResponse {
   execution_result: string;
   total_events: number;
   total_duration_ms: number | null;
+  has_branching: boolean;
+  branches: string[];
   first_deviation_event_id: string | null;
   warnings: TimelineWarning[];
   events: TimelineNode[];
@@ -172,6 +215,7 @@ export interface ReplayEvent {
   step: number;
   event_id: string;
   event_type: string;
+  branch_id?: string;
   source: string;
   status: string;
   order_id: string | null;
@@ -219,6 +263,8 @@ export interface ReplayResponse {
     counterfactual_orders: number;
     prevented_excess_exposure: number;
   };
+  assumptions: string[];
+  limitations: string[];
   disclaimer: string;
 }
 
@@ -233,6 +279,8 @@ export interface PatternItem {
   severity: string;
   recommendation: string;
   evidence_note: string;
+  first_observed_at: string | null;
+  most_recent_at: string | null;
   updated_at: string;
 }
 
@@ -286,4 +334,41 @@ export interface DashboardSummary {
     timestamp: string;
   }>;
   featured_incident: Incident | null;
+}
+
+export interface CustomSimulationRequest {
+  instrument: "BTC-PERP" | "ETH-PERP" | "SOL-PERP" | "BTC-OPT-SIM";
+  side: "BUY" | "SELL";
+  intended_qty: number;
+  webhook_deliveries: number;
+  ack_delay_ms: number;
+  retry_interval_ms: number;
+  auth_valid: boolean;
+  rate_limit_hit: boolean;
+  liquidity_profile: "DEEP" | "THIN" | "SLIPPAGE_SHOCK";
+  idempotency_enabled: boolean;
+  idempotency_window_sec: number;
+  bot_id: string;
+}
+
+export interface CustomSimulationResponse {
+  trace: TraceDetail;
+  investigation: Investigation;
+  replay: ReplayResponse;
+  simulation_summary: string;
+}
+
+export interface AppSettings {
+  investigation_mode:
+    | "GEMINI_EVIDENCE_GROUNDED"
+    | "DETERMINISTIC_FALLBACK"
+    | "DETERMINISTIC_RULES_ONLY";
+  idempotency_window_sec: number;
+  latency_warning_threshold_ms: number;
+  slippage_warning_bps: number;
+  judge_demo_mode: boolean;
+  llm_adapter_available: boolean;
+  gemini_configured: boolean;
+  gemini_model: string;
+  updated_at: string;
 }

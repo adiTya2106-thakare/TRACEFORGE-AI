@@ -15,6 +15,16 @@ import type { PatternIntelligence } from "../types";
 import { EmptyState, ErrorState, LoadingState } from "../components/EmptyState";
 import { StatusBadge } from "../components/StatusBadge";
 
+const PATTERN_TO_CATEGORY: Record<string, string> = {
+  REPEATED_WEBHOOK_RETRY: "DUPLICATE_EXECUTION",
+  DUPLICATE_ORDER_SUBMISSION: "DUPLICATE_EXECUTION",
+  AUTH_FAILURE: "AUTH",
+  RATE_LIMIT_REJECTION: "EXCHANGE",
+  DELAYED_ACK: "NETWORK",
+  PARTIAL_FILL: "LIQUIDITY",
+  UNEXPECTED_SLIPPAGE: "SLIPPAGE",
+};
+
 export const PatternIntelligencePage: React.FC = () => {
   const navigate = useNavigate();
   const [data, setData] = useState<PatternIntelligence | null>(null);
@@ -58,11 +68,10 @@ export const PatternIntelligencePage: React.FC = () => {
           Recurring Pattern Intelligence
         </h1>
         <p className="mt-1 text-sm text-[#94A3B8]">
-          Cross-trace aggregation identifying repeated retries, duplicate orders, auth drift, rate limits, and partial fills.
+          Cross-trace aggregation identifying repeated retries, duplicate orders, auth drift, rate limits, slippage, and partial fills.
         </p>
       </div>
 
-      {/* Dataset Adequacy Banner */}
       <div className="flex items-start gap-2.5 rounded-lg border border-[#39BDF8]/30 bg-[#39BDF8]/5 p-4 text-xs text-[#F1F5F9]">
         <Info className="h-4 w-4 shrink-0 text-[#39BDF8] mt-0.5" />
         <div>
@@ -71,18 +80,20 @@ export const PatternIntelligencePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Category Cards */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {data.category_counts.map((c) => (
-          <div key={c.category} className="rounded-lg border border-[#263449] bg-[#111B2D] p-3.5">
+          <div
+            key={c.category}
+            onClick={() => navigate(`/investigations?category=${encodeURIComponent(c.category)}`)}
+            className="cursor-pointer rounded-lg border border-[#263449] bg-[#111B2D] p-3.5 hover:border-[#39BDF8]/50"
+          >
             <StatusBadge value={c.category} />
             <div className="mt-2 text-2xl font-semibold font-mono text-[#F1F5F9]">{c.count}</div>
-            <div className="text-[11px] text-[#94A3B8]">Affected incident(s)</div>
+            <div className="text-[11px] text-[#94A3B8]">Click to inspect incidents</div>
           </div>
         ))}
       </div>
 
-      {/* Charts */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-4">
           <h3 className="text-sm font-semibold text-[#F1F5F9]">Pattern Frequency Across Traces</h3>
@@ -124,7 +135,11 @@ export const PatternIntelligencePage: React.FC = () => {
                 {data.bot_breakdown.map((b) => {
                   const rate = b.traces ? Math.round((b.incidents / b.traces) * 100) : 0;
                   return (
-                    <tr key={b.bot_id}>
+                    <tr
+                      key={b.bot_id}
+                      onClick={() => navigate(`/traces?bot_id=${encodeURIComponent(b.bot_id)}`)}
+                      className="cursor-pointer hover:bg-[#172338]/60"
+                    >
                       <td className="py-2.5 font-mono text-[#39BDF8]">{b.bot_id}</td>
                       <td className="py-2.5 font-mono text-[#F1F5F9]">{b.traces}</td>
                       <td className="py-2.5 font-mono text-[#F05252]">{b.incidents}</td>
@@ -138,7 +153,6 @@ export const PatternIntelligencePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Pattern Cards */}
       <div className="space-y-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-[#F1F5F9]">
           <Radar className="h-4 w-4 text-[#39BDF8]" />
@@ -146,41 +160,70 @@ export const PatternIntelligencePage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {data.patterns.map((p) => (
-            <div key={p.pattern_id} className="rounded-lg border border-[#263449] bg-[#111B2D] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <StatusBadge value={p.severity} />
-                  <h4 className="text-sm font-semibold text-[#F1F5F9]">{p.title}</h4>
+          {data.patterns.map((p) => {
+            const cat = PATTERN_TO_CATEGORY[p.pattern_type];
+            return (
+              <div key={p.pattern_id} className="rounded-lg border border-[#263449] bg-[#111B2D] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <StatusBadge value={p.severity} />
+                    <button
+                      onClick={() =>
+                        navigate(cat ? `/investigations?category=${cat}` : "/investigations")
+                      }
+                      className="text-left text-sm font-semibold text-[#F1F5F9] hover:text-[#39BDF8]"
+                    >
+                      {p.title}
+                    </button>
+                  </div>
+                  <span className="rounded border border-[#263449] bg-[#172338] px-2 py-0.5 font-mono text-xs text-[#39BDF8]">
+                    {p.affected_trace_count} trace(s)
+                  </span>
                 </div>
-                <span className="rounded border border-[#263449] bg-[#172338] px-2 py-0.5 font-mono text-xs text-[#39BDF8]">
-                  {p.affected_trace_count} trace(s)
-                </span>
+
+                <p className="text-xs text-[#94A3B8] leading-relaxed">{p.description}</p>
+
+                <div className="flex flex-wrap gap-4 font-mono text-[11px] text-[#94A3B8]">
+                  <span>
+                    First Observed:{" "}
+                    {p.first_observed_at ? new Date(p.first_observed_at).toISOString().slice(0, 19) + "Z" : "—"}
+                  </span>
+                  <span>
+                    Most Recent:{" "}
+                    {p.most_recent_at ? new Date(p.most_recent_at).toISOString().slice(0, 19) + "Z" : "—"}
+                  </span>
+                </div>
+
+                <div className="text-[11px] text-[#F5B942]">{p.evidence_note}</div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-[#94A3B8]">Traces:</span>
+                  {p.affected_trace_ids.map((tid) => (
+                    <button
+                      key={tid}
+                      onClick={() => navigate(`/traces/${tid}`)}
+                      className="rounded border border-[#263449] bg-[#0B1220] px-2 py-0.5 font-mono text-[11px] text-[#39BDF8] hover:border-[#39BDF8]"
+                    >
+                      {tid}
+                    </button>
+                  ))}
+                  {cat && (
+                    <button
+                      onClick={() => navigate(`/investigations?category=${cat}`)}
+                      className="ml-auto text-[11px] font-medium text-[#8B7CFF] hover:underline"
+                    >
+                      View Related Incidents →
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-start gap-2 rounded border border-[#263449] bg-[#0B1220] p-2.5 text-xs text-[#F1F5F9]">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-[#F5B942] mt-0.5" />
+                  <span>{p.recommendation}</span>
+                </div>
               </div>
-
-              <p className="text-xs text-[#94A3B8] leading-relaxed">{p.description}</p>
-
-              <div className="text-[11px] text-[#F5B942]">{p.evidence_note}</div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-[#94A3B8]">Traces:</span>
-                {p.affected_trace_ids.map((tid) => (
-                  <button
-                    key={tid}
-                    onClick={() => navigate(`/traces/${tid}`)}
-                    className="rounded border border-[#263449] bg-[#0B1220] px-2 py-0.5 font-mono text-[11px] text-[#39BDF8] hover:border-[#39BDF8]"
-                  >
-                    {tid}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-start gap-2 rounded border border-[#263449] bg-[#0B1220] p-2.5 text-xs text-[#F1F5F9]">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-[#F5B942] mt-0.5" />
-                <span>{p.recommendation}</span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

@@ -45,6 +45,7 @@ export const OverviewPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadingDemo, setReloadingDemo] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -68,8 +69,10 @@ export const OverviewPage: React.FC = () => {
 
   const handleLoadDemo = async () => {
     setReloadingDemo(true);
+    setToast(null);
     try {
-      await loadDemoScenarios(true);
+      const res = await loadDemoScenarios(false);
+      setToast(res.message);
       await load();
       window.dispatchEvent(new CustomEvent("traceforge:refresh"));
     } finally {
@@ -86,7 +89,6 @@ export const OverviewPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#F1F5F9]">
@@ -115,16 +117,21 @@ export const OverviewPage: React.FC = () => {
         </div>
       </div>
 
+      {toast && (
+        <div className="rounded-lg border border-[#39BDF8]/40 bg-[#39BDF8]/10 px-4 py-2.5 text-xs text-[#F1F5F9]">
+          {toast}
+        </div>
+      )}
+
       {isEmpty ? (
         <EmptyState
           title="No Execution Telemetry Loaded"
-          description="The SQLite datastore is currently empty. Load the 6+ synthetic Delta AlgoHub scenarios (including Phantom Double-Execution) or ingest simulated webhook events."
+          description="The SQLite datastore is currently empty. Load the synthetic Delta AlgoHub scenarios (including Phantom Double-Execution) or ingest simulated webhook events."
           actionLabel="Load Synthetic Demo Scenarios"
           onAction={handleLoadDemo}
         />
       ) : (
         <>
-          {/* 6 KPI Metric Cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <MetricCard
               label="Execution Traces"
@@ -176,7 +183,6 @@ export const OverviewPage: React.FC = () => {
             />
           </div>
 
-          {/* Featured Critical Incident Panel: Phantom Double-Execution */}
           {featured && (
             <div className="rounded-lg border border-[#F05252]/40 bg-[#111B2D] p-5">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -213,11 +219,9 @@ export const OverviewPage: React.FC = () => {
                       <div className="mt-0.5 font-mono text-[#F1F5F9]">{featured.bot_id}</div>
                     </div>
                     <div>
-                      <div className="text-[#94A3B8] uppercase text-[10px]">Confidence</div>
+                      <div className="text-[#94A3B8] uppercase text-[10px]">Evidence Strength</div>
                       <div className="mt-0.5 font-mono text-[#39BDF8]">
-                        {featured.investigation
-                          ? `${Math.round(featured.investigation.confidence_score * 100)}% (${featured.investigation.confidence_label})`
-                          : "—"}
+                        {featured.investigation?.evidence_strength || "STRONG"}
                       </div>
                     </div>
                   </div>
@@ -257,21 +261,20 @@ export const OverviewPage: React.FC = () => {
             </div>
           )}
 
-          {/* 4 Analytics Charts */}
+          {/* 4 Analytics Charts with clickable drill-down */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {/* Category Distribution */}
             <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-4">
               <h3 className="text-sm font-semibold text-[#F1F5F9]">
                 Incident Distribution by Fault Domain
               </h3>
               <p className="text-xs text-[#94A3B8]">
-                Aggregated from persisted investigation records
+                Click any fault-domain bar to filter the Investigations Console
               </p>
               <div className="mt-4 h-56">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.category_distribution}>
                     <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="category" stroke="#94A3B8" fontSize={11} />
+                    <XAxis dataKey="category" stroke="#94A3B8" fontSize={10} />
                     <YAxis stroke="#94A3B8" fontSize={11} allowDecimals={false} />
                     <Tooltip
                       contentStyle={{
@@ -281,13 +284,22 @@ export const OverviewPage: React.FC = () => {
                         fontSize: "12px",
                       }}
                     />
-                    <Bar dataKey="count" fill="#39BDF8" radius={[4, 4, 0, 0]} />
+                    <Bar
+                      dataKey="count"
+                      fill="#39BDF8"
+                      radius={[4, 4, 0, 0]}
+                      className="cursor-pointer"
+                      onClick={(entry) => {
+                        if (entry?.category) {
+                          navigate(`/investigations?category=${encodeURIComponent(entry.category)}`);
+                        }
+                      }}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            {/* Execution Events Over Time */}
             <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-4">
               <h3 className="text-sm font-semibold text-[#F1F5F9]">
                 Execution Events & Anomalies Over Time (UTC)
@@ -330,13 +342,12 @@ export const OverviewPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Severity Distribution */}
             <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-4">
               <h3 className="text-sm font-semibold text-[#F1F5F9]">
                 Incident Severity Distribution
               </h3>
               <p className="text-xs text-[#94A3B8]">
-                Breakdown across CRITICAL, HIGH, MEDIUM, and LOW incidents
+                Click any severity bar to inspect matching incidents
               </p>
               <div className="mt-4 h-56">
                 <ResponsiveContainer width="100%" height="100%">
@@ -352,7 +363,16 @@ export const OverviewPage: React.FC = () => {
                         fontSize: "12px",
                       }}
                     />
-                    <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                    <Bar
+                      dataKey="count"
+                      radius={[4, 4, 0, 0]}
+                      className="cursor-pointer"
+                      onClick={(entry) => {
+                        if (entry?.severity) {
+                          navigate(`/investigations?severity=${encodeURIComponent(entry.severity)}`);
+                        }
+                      }}
+                    >
                       {data.severity_distribution.map((entry) => (
                         <Cell
                           key={entry.severity}
@@ -365,7 +385,6 @@ export const OverviewPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Recent Incident Trends */}
             <div className="rounded-lg border border-[#263449] bg-[#111B2D] p-4">
               <h3 className="text-sm font-semibold text-[#F1F5F9]">
                 Recent Incident Trend (UTC Hour Buckets)
@@ -401,7 +420,6 @@ export const OverviewPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Recent Activity Table */}
           <div className="rounded-lg border border-[#263449] bg-[#111B2D] overflow-hidden">
             <div className="flex items-center justify-between border-b border-[#263449] px-4 py-3">
               <div>

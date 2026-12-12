@@ -1,4 +1,4 @@
-"""Synthetic demo scenario loader and reset manager for TRACEFORGE AI."""
+"""Synthetic demo scenario loader (idempotent across repeated loads) and reset manager."""
 
 from __future__ import annotations
 
@@ -8,13 +8,16 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models import (
+    EvidenceReference,
     ExecutionEvent,
     Incident,
     InvestigationResult,
     PatternRecord,
     ReplaySession,
     Report,
+    SimulatedOrder,
     Trace,
+    WebhookDelivery,
 )
 from app.services.correlation import compute_payload_hash, recompute_trace_metrics, sanitize_payload
 from app.services.investigator import investigate_trace
@@ -35,6 +38,10 @@ def _create_trace_with_events(
     scenario_key: str,
     events_spec: list[dict[str, Any]],
 ) -> Trace:
+    existing = db.query(Trace).filter(Trace.trace_id == trace_id).first()
+    if existing:
+        return existing
+
     base_ts = events_spec[0]["ts"]
     trace = Trace(
         trace_id=trace_id,
@@ -62,6 +69,7 @@ def _create_trace_with_events(
             event_id=spec["event_id"],
             event_type=spec["event_type"],
             sequence_index=idx,
+            branch_id=spec.get("branch_id", "main"),
             bot_id=bot_id,
             instrument=instrument,
             order_id=spec.get("order_id"),
@@ -86,12 +94,15 @@ def _create_trace_with_events(
 
 
 def reset_demo_data(db: Session) -> dict[str, int]:
-    """Safely wipe all stored traces, events, incidents, investigations, replays, reports, and patterns."""
+    """Safely wipe all stored traces, events, deliveries, orders, incidents, investigations, replays, reports, and patterns."""
     counts = {
         "reports": db.query(Report).delete(),
         "replays": db.query(ReplaySession).delete(),
+        "evidence_references": db.query(EvidenceReference).delete(),
         "investigations": db.query(InvestigationResult).delete(),
         "incidents": db.query(Incident).delete(),
+        "webhook_deliveries": db.query(WebhookDelivery).delete(),
+        "simulated_orders": db.query(SimulatedOrder).delete(),
         "events": db.query(ExecutionEvent).delete(),
         "traces": db.query(Trace).delete(),
         "patterns": db.query(PatternRecord).delete(),
@@ -101,19 +112,18 @@ def reset_demo_data(db: Session) -> dict[str, int]:
 
 
 def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
-    """Load the 6 signature synthetic scenarios + 2 recurring pattern traces cleanly into SQLite."""
-    existing_count = db.query(Trace).count()
-    if existing_count > 0 and not force_reload:
-        return {
-            "loaded": False,
-            "message": "Demo data already present. Use reset or force_reload to rebuild.",
-            "trace_count": existing_count,
-        }
-
+    """Idempotently load all 9 synthetic traces (8 canonical scenarios + 1 extra recurring pattern trace)."""
     if force_reload:
         reset_demo_data(db)
 
     now = datetime(2026, 12, 12, 4, 15, 0, tzinfo=timezone.utc)
+    created_ids: list[str] = []
+
+    def ensure_scenario(**kwargs):
+        tid = kwargs["trace_id"]
+        if db.query(Trace).filter(Trace.trace_id == tid).first() is None:
+            _create_trace_with_events(db, **kwargs)
+            created_ids.append(tid)
 
     # 1. SIGNATURE SCENARIO: PHANTOM DOUBLE-EXECUTION (2 BTC-PERP -> 4 BTC-PERP)
     wh_payload_btc = {
@@ -126,8 +136,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
         "api_secret": "tv_webhook_token_redacted_demo",
     }
     t1 = now - timedelta(minutes=42)
-    _create_trace_with_events(
-        db,
+    ensure_scenario(
         trace_id="trc_delta_phantom01",
         bot_id="bot_delta_btc_01",
         instrument="BTC-PERP",
@@ -238,6 +247,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
                 "event_id": "evt_ph_10",
                 "event_type": "WEBHOOK_RECEIVED",
                 "ts": t1 + timedelta(milliseconds=3480),
+                "branch_id": "retry-branch-1",
                 "source": "WebhookGateway",
                 "status": "DUPLICATE",
                 "payload": wh_payload_btc,
@@ -260,6 +270,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
                 "event_id": "evt_ph_12",
                 "event_type": "ORDER_SUBMITTED",
                 "ts": t1 + timedelta(milliseconds=3720),
+                "branch_id": "retry-branch-1",
                 "source": "AlgoBot",
                 "status": "DUPLICATE",
                 "order_id": "ord_sim_btc_102",
@@ -272,6 +283,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
                 "event_id": "evt_ph_13",
                 "event_type": "EXCHANGE_ACK",
                 "ts": t1 + timedelta(milliseconds=3860),
+                "branch_id": "retry-branch-1",
                 "source": "DeltaExchangeSim",
                 "status": "SUCCESS",
                 "order_id": "ord_sim_btc_102",
@@ -283,6 +295,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
                 "event_id": "evt_ph_14",
                 "event_type": "ORDER_FILLED",
                 "ts": t1 + timedelta(milliseconds=3980),
+                "branch_id": "retry-branch-1",
                 "source": "DeltaExchangeSim",
                 "status": "WARNING",
                 "order_id": "ord_sim_btc_102",
@@ -295,8 +308,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
 
     # 2. EXPIRED AUTHENTICATION
     t2 = now - timedelta(minutes=95)
-    _create_trace_with_events(
-        db,
+    ensure_scenario(
         trace_id="trc_delta_authfail02",
         bot_id="bot_delta_eth_02",
         instrument="ETH-PERP",
@@ -348,8 +360,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
 
     # 3. API RATE-LIMIT REJECTION
     t3 = now - timedelta(minutes=140)
-    _create_trace_with_events(
-        db,
+    ensure_scenario(
         trace_id="trc_delta_ratelim03",
         bot_id="bot_delta_sol_03",
         instrument="SOL-PERP",
@@ -410,8 +421,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
 
     # 4. DELAYED NETWORK ACKNOWLEDGEMENT
     t4 = now - timedelta(minutes=190)
-    _create_trace_with_events(
-        db,
+    ensure_scenario(
         trace_id="trc_delta_netdelay04",
         bot_id="bot_delta_btc_01",
         instrument="BTC-PERP",
@@ -492,8 +502,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
 
     # 5. PARTIAL FILL / LIQUIDITY SCENARIO
     t5 = now - timedelta(minutes=235)
-    _create_trace_with_events(
-        db,
+    ensure_scenario(
         trace_id="trc_delta_partial05",
         bot_id="bot_delta_opt_04",
         instrument="ETH-PERP",
@@ -574,8 +583,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
 
     # 6. SUCCESSFUL EXECUTION — NO INCIDENT
     t6 = now - timedelta(minutes=18)
-    _create_trace_with_events(
-        db,
+    ensure_scenario(
         trace_id="trc_delta_healthy06",
         bot_id="bot_delta_btc_01",
         instrument="BTC-PERP",
@@ -663,7 +671,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
         ],
     )
 
-    # 7. RECURRING PATTERN TRACE: Second Duplicate Webhook Retry on ETH-PERP
+    # 7. DUPLICATE WEBHOOK EXECUTION ON ETH-PERP
     wh_payload_eth_dup = {
         "strategy": "ETH_MeanRev_v2",
         "signal_id": "sig_tv_99904",
@@ -672,8 +680,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
         "qty": 3.0,
     }
     t7 = now - timedelta(minutes=310)
-    _create_trace_with_events(
-        db,
+    ensure_scenario(
         trace_id="trc_delta_dupretry07",
         bot_id="bot_delta_eth_02",
         instrument="ETH-PERP",
@@ -742,6 +749,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
                 "event_id": "evt_dr_07",
                 "event_type": "WEBHOOK_RECEIVED",
                 "ts": t7 + timedelta(milliseconds=2990),
+                "branch_id": "retry-branch-1",
                 "source": "WebhookGateway",
                 "status": "DUPLICATE",
                 "payload": wh_payload_eth_dup,
@@ -761,6 +769,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
                 "event_id": "evt_dr_09",
                 "event_type": "ORDER_SUBMITTED",
                 "ts": t7 + timedelta(milliseconds=3210),
+                "branch_id": "retry-branch-1",
                 "source": "AlgoBot",
                 "status": "DUPLICATE",
                 "order_id": "ord_sim_eth_702",
@@ -771,6 +780,7 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
                 "event_id": "evt_dr_10",
                 "event_type": "ORDER_FILLED",
                 "ts": t7 + timedelta(milliseconds=3420),
+                "branch_id": "retry-branch-1",
                 "source": "DeltaExchangeSim",
                 "status": "WARNING",
                 "order_id": "ord_sim_eth_702",
@@ -780,11 +790,103 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
         ],
     )
 
-    # 8. RECURRING PATTERN TRACE: Second Rate-Limit Rejection on SOL-PERP
-    t8 = now - timedelta(minutes=380)
-    _create_trace_with_events(
-        db,
-        trace_id="trc_delta_ratelim08",
+    # 8. UNEXPECTED SLIPPAGE ON BTC-PERP
+    t8 = now - timedelta(minutes=270)
+    ensure_scenario(
+        trace_id="trc_delta_slippage08",
+        bot_id="bot_delta_btc_01",
+        instrument="BTC-PERP",
+        strategy_name="TV_Breakout_Alpha_v4",
+        expected_side="BUY",
+        expected_qty=4.0,
+        scenario_key="unexpected_slippage",
+        events_spec=[
+            {
+                "event_id": "evt_sl_01",
+                "event_type": "SIGNAL_RECEIVED",
+                "ts": t8,
+                "source": "TradingView",
+                "status": "SUCCESS",
+                "payload": {"signal_id": "sig_tv_88412", "side": "BUY", "qty": 4.0, "expected_price": 94150.0},
+                "correlation_info": {"signal_id": "sig_tv_88412"},
+                "evidence_summary": "TradingView fired BUY 4 BTC-PERP at benchmark 94,150.0.",
+            },
+            {
+                "event_id": "evt_sl_02",
+                "event_type": "WEBHOOK_RECEIVED",
+                "ts": t8 + timedelta(milliseconds=135),
+                "source": "WebhookGateway",
+                "status": "SUCCESS",
+                "payload": {"signal_id": "sig_tv_88412", "side": "BUY", "qty": 4.0, "order_type": "MARKET"},
+                "evidence_summary": "Webhook received cleanly.",
+            },
+            {
+                "event_id": "evt_sl_03",
+                "event_type": "AUTH_CHECK",
+                "ts": t8 + timedelta(milliseconds=185),
+                "source": "AuthGuard",
+                "status": "SUCCESS",
+                "payload": {"signature_valid": True},
+                "evidence_summary": "Auth passed.",
+            },
+            {
+                "event_id": "evt_sl_04",
+                "event_type": "RATE_LIMIT_CHECK",
+                "ts": t8 + timedelta(milliseconds=215),
+                "source": "RateLimiter",
+                "status": "SUCCESS",
+                "payload": {"remaining_quota": 46},
+                "evidence_summary": "Rate limit passed.",
+            },
+            {
+                "event_id": "evt_sl_05",
+                "event_type": "ORDER_SUBMITTED",
+                "ts": t8 + timedelta(milliseconds=275),
+                "source": "AlgoBot",
+                "status": "SUCCESS",
+                "order_id": "ord_sim_btc_801",
+                "payload": {"order_id": "ord_sim_btc_801", "side": "BUY", "qty": 4.0, "expected_price": 94150.0},
+                "evidence_summary": "Submitted MARKET BUY 4 BTC-PERP.",
+            },
+            {
+                "event_id": "evt_sl_06",
+                "event_type": "EXCHANGE_ACK",
+                "ts": t8 + timedelta(milliseconds=395),
+                "source": "DeltaExchangeSim",
+                "status": "SUCCESS",
+                "order_id": "ord_sim_btc_801",
+                "payload": {"order_id": "ord_sim_btc_801", "ack_status": "ACCEPTED", "latency_ms": 120},
+                "evidence_summary": "Exchange accepted order ord_sim_btc_801.",
+            },
+            {
+                "event_id": "evt_sl_07",
+                "event_type": "ORDER_FILLED",
+                "ts": t8 + timedelta(milliseconds=470),
+                "source": "DeltaExchangeSim",
+                "status": "WARNING",
+                "order_id": "ord_sim_btc_801",
+                "payload": {
+                    "order_id": "ord_sim_btc_801",
+                    "filled_qty": 4.0,
+                    "expected_price": 94150.0,
+                    "avg_price": 94743.1,
+                    "slippage_bps": 63.0,
+                },
+                "evidence_summary": "Order ord_sim_btc_801 filled 4.0 BTC-PERP @ 94,743.1 (63 bps adverse slippage vs 94,150.0).",
+            },
+        ],
+    )
+
+    # 9. RECURRING PATTERN TRACE: Second Rate-Limit Rejection on SOL-PERP
+    t9 = now - timedelta(minutes=380)
+    # Clean up legacy v1 trace_id if upgrading an existing local SQLite database
+    legacy_rl8 = db.query(Trace).filter(Trace.trace_id == "trc_delta_ratelim08").first()
+    if legacy_rl8:
+        db.delete(legacy_rl8)
+        db.flush()
+
+    ensure_scenario(
+        trace_id="trc_delta_ratelim09",
         bot_id="bot_delta_sol_03",
         instrument="SOL-PERP",
         strategy_name="SOL_Scalp_Grid_v1",
@@ -793,36 +895,36 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
         scenario_key="recurring_rate_limit_sol",
         events_spec=[
             {
-                "event_id": "evt_rl2_01",
+                "event_id": "evt_rl9_01",
                 "event_type": "SIGNAL_RECEIVED",
-                "ts": t8,
+                "ts": t9,
                 "source": "TradingView",
                 "status": "SUCCESS",
                 "payload": {"signal_id": "sig_tv_55011", "side": "SELL", "qty": 15.0},
                 "evidence_summary": "TradingView fired SELL 15 SOL-PERP.",
             },
             {
-                "event_id": "evt_rl2_02",
+                "event_id": "evt_rl9_02",
                 "event_type": "WEBHOOK_RECEIVED",
-                "ts": t8 + timedelta(milliseconds=120),
+                "ts": t9 + timedelta(milliseconds=120),
                 "source": "WebhookGateway",
                 "status": "SUCCESS",
                 "payload": {"signal_id": "sig_tv_55011", "side": "SELL", "qty": 15.0},
                 "evidence_summary": "Webhook received.",
             },
             {
-                "event_id": "evt_rl2_03",
+                "event_id": "evt_rl9_03",
                 "event_type": "AUTH_CHECK",
-                "ts": t8 + timedelta(milliseconds=170),
+                "ts": t9 + timedelta(milliseconds=170),
                 "source": "AuthGuard",
                 "status": "SUCCESS",
                 "payload": {"signature_valid": True},
                 "evidence_summary": "Auth passed.",
             },
             {
-                "event_id": "evt_rl2_04",
+                "event_id": "evt_rl9_04",
                 "event_type": "RATE_LIMIT_CHECK",
-                "ts": t8 + timedelta(milliseconds=220),
+                "ts": t9 + timedelta(milliseconds=220),
                 "source": "RateLimiter",
                 "status": "ERROR",
                 "payload": {"reason": "HTTP 429 Too Many Requests (burst limit exceeded)"},
@@ -831,18 +933,29 @@ def load_demo_data(db: Session, force_reload: bool = False) -> dict[str, Any]:
         ],
     )
 
-    # Run investigator, replay builder, and report generator across all loaded traces
-    all_traces = db.query(Trace).all()
-    for tr in all_traces:
-        investigate_trace(db, tr.trace_id)
-        get_or_create_replay(db, tr.trace_id)
-        generate_report_for_trace(db, tr.trace_id)
+    # Investigate / build replays / generate reports for newly inserted scenarios (or when upgrading v1->v2)
+    target_traces = db.query(Trace).all()
+    for tr in target_traces:
+        if not tr.webhook_deliveries and tr.events:
+            recompute_trace_metrics(db, tr)
+            db.commit()
+        if tr.trace_id in created_ids or force_reload or not tr.investigations:
+            investigate_trace(db, tr.trace_id, use_ai=False)
+            get_or_create_replay(db, tr.trace_id)
+            generate_report_for_trace(db, tr.trace_id)
 
     compute_pattern_intelligence(db)
 
+    total = len(target_traces)
+    if created_ids:
+        msg = f"Loaded {len(created_ids)} synthetic scenario trace(s) ({total} total stored traces)."
+    else:
+        msg = f"All 9 canonical demo traces are already loaded ({total} total stored traces). No duplicates created."
+
     return {
-        "loaded": True,
-        "message": "Loaded 8 synthetic execution traces (6 canonical scenarios + 2 recurring pattern traces).",
-        "trace_count": len(all_traces),
+        "loaded": len(created_ids) > 0,
+        "newly_added": len(created_ids),
+        "message": msg,
+        "trace_count": total,
         "featured_trace_id": "trc_delta_phantom01",
     }

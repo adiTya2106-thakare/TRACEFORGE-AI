@@ -1,5 +1,8 @@
 import axios from "axios";
 import type {
+  AppSettings,
+  CustomSimulationRequest,
+  CustomSimulationResponse,
   DashboardSummary,
   HealthResponse,
   Incident,
@@ -107,12 +110,41 @@ export async function fetchReportDetail(traceId: string): Promise<ReportDetail> 
   return data;
 }
 
-export async function loadDemoScenarios(forceReload = true) {
+export async function loadDemoScenarios(forceReload = false) {
   const { data } = await api.post(`/demo/load?force_reload=${forceReload}`);
   return data;
 }
 
 export async function resetDemoScenarios() {
   const { data } = await api.delete("/demo/reset");
+  return data;
+}
+
+export async function runCustomSimulation(
+  req: CustomSimulationRequest
+): Promise<CustomSimulationResponse> {
+  const { data } = await api.post<CustomSimulationResponse>("/simulations/run", req);
+  return data;
+}
+
+export async function fetchSettings(): Promise<AppSettings> {
+  const { data } = await api.get<AppSettings>("/settings");
+  return data;
+}
+
+export async function updateSettings(
+  patch: Partial<Pick<AppSettings, "investigation_mode" | "idempotency_window_sec" | "latency_warning_threshold_ms" | "slippage_warning_bps" | "judge_demo_mode">>
+): Promise<AppSettings> {
+  const { data } = await api.put<AppSettings>("/settings", patch);
+  return data;
+}
+
+export async function fetchAdapterExamples(): Promise<Record<string, any>> {
+  const { data } = await api.get("/adapters/examples");
+  return data;
+}
+
+export async function ingestTradingViewAlert(alert: Record<string, unknown>) {
+  const { data } = await api.post("/webhooks/tradingview", alert);
   return data;
 }

@@ -6,8 +6,8 @@ def test_traces_filter_sort_pagination_and_incidents(client):
 
     # Pagination
     p1 = client.get("/api/traces?page=1&page_size=4").json()
-    assert p1["total"] == 8
-    assert p1["total_pages"] == 2
+    assert p1["total"] == 9
+    assert p1["total_pages"] == 3
     assert len(p1["items"]) == 4
 
     # Filter by instrument + execution_result

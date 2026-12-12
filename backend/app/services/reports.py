@@ -1,15 +1,20 @@
-"""Evidence-backed forensic incident report generator (JSON & Print-Friendly HTML)."""
+"""Evidence-backed forensic incident report generator (JSON, Print HTML, and Binary PDF)."""
 
 from __future__ import annotations
 
 import html
+import io
 import uuid
 from typing import Any, Optional
 
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy.orm import Session
 
 from app.config import SAFETY_POLICY
-from app.models import Incident, InvestigationResult, Report, Trace
+from app.models import Incident, InvestigationResult, Report, SimulatedOrder, Trace
 from app.services.correlation import ensure_utc
 from app.services.investigator import investigate_trace
 from app.services.timeline import build_timeline
@@ -32,8 +37,8 @@ def generate_report_for_trace(db: Session, trace_id: str) -> Optional[Report]:
 
     timeline = build_timeline(db, trace_id)
     incident = db.query(Incident).filter(Incident.trace_id == trace_id).first()
+    orders = db.query(SimulatedOrder).filter(SimulatedOrder.trace_id == trace_id).all()
 
-    # Build chronological event table and payload hash comparisons
     event_rows: list[dict[str, Any]] = []
     hash_map: dict[str, list[str]] = {}
     time_gaps: list[dict[str, Any]] = []
@@ -44,6 +49,7 @@ def generate_report_for_trace(db: Session, trace_id: str) -> Optional[Report]:
                 "step": idx + 1,
                 "event_id": node.event_id,
                 "event_type": node.event_type,
+                "branch_id": node.branch_id,
                 "source": node.source,
                 "status": node.status,
                 "utc_timestamp": node.utc_display,
@@ -75,6 +81,19 @@ def generate_report_for_trace(db: Session, trace_id: str) -> Optional[Report]:
         for h, evs in hash_map.items()
     ]
 
+    order_identifiers = [
+        {
+            "order_id": o.order_id,
+            "client_order_id": o.client_order_id,
+            "side": o.side,
+            "requested_qty": o.requested_qty,
+            "filled_qty": o.filled_qty,
+            "avg_fill_price": o.avg_fill_price,
+            "status": o.status,
+        }
+        for o in orders
+    ]
+
     report_title = (
         f"TRACEFORGE AI Incident Report — {incident.title}"
         if incident
@@ -87,11 +106,13 @@ def generate_report_for_trace(db: Session, trace_id: str) -> Optional[Report]:
         "trace_id": trace.trace_id,
         "incident_id": incident.incident_id if incident else None,
         "investigation_id": inv.investigation_id if inv else None,
+        "investigation_mode": inv.investigation_mode if inv else "DETERMINISTIC_RULES_ONLY",
         "incident_category": category,
         "severity": incident.severity if incident else "LOW",
         "instrument": trace.instrument,
         "bot_id": trace.bot_id,
         "strategy_name": trace.strategy_name,
+        "order_identifiers": order_identifiers,
         "incident_summary": inv.what_happened if inv else "",
         "expected_execution": inv.expected_behavior if inv else "",
         "actual_execution": inv.actual_behavior if inv else "",
@@ -100,15 +121,19 @@ def generate_report_for_trace(db: Session, trace_id: str) -> Optional[Report]:
             "fault_domain": inv.fault_domain if inv else "UNKNOWN",
             "deviation_point": inv.deviation_point if inv else "",
             "likely_root_cause": inv.likely_root_cause if inv else "",
+            "alternative_explanations": inv.alternative_explanations if inv else [],
+            "missing_evidence": inv.missing_evidence if inv else [],
             "ai_explanation": inv.ai_explanation if inv else "",
         },
         "supporting_evidence": inv.evidence_items if inv else [],
+        "supporting_event_ids": inv.supporting_event_ids if inv else [],
         "payload_hash_comparisons": hash_comparisons,
         "time_gaps": time_gaps,
         "timeline_warnings": [w.model_dump() for w in timeline.warnings] if timeline else [],
         "confidence_explanation": {
-            "score": inv.confidence_score if inv else 0.0,
-            "label": inv.confidence_label if inv else "LOW",
+            "evidence_strength": inv.evidence_strength if inv else "MODERATE",
+            "criteria": inv.evidence_strength_criteria if inv else [],
+            "label": inv.confidence_label if inv else "MODERATE",
             "justification": inv.confidence_justification if inv else "",
         },
         "recommended_diagnostic_action": inv.recommended_action if inv else "",
@@ -214,7 +239,7 @@ def render_report_html(report: Report) -> str:
 </head>
 <body>
   <h1>{esc(report.title)}</h1>
-  <div style="font-size:12px;color:#475569;">TRACEFORGE AI — Read-Only Execution Forensics Report (Simulated Telemetry Prototype)</div>
+  <div style="font-size:12px;color:#475569;">TRACEFORGE AI — Read-Only Execution Forensics Report (Mode: {esc(str(p.get('investigation_mode')))})</div>
   <div class="meta">
     <div><strong>Report ID</strong><code>{esc(report.report_id)}</code></div>
     <div><strong>Trace ID</strong><code>{esc(report.trace_id)}</code></div>
@@ -223,7 +248,7 @@ def render_report_html(report: Report) -> str:
     <div><strong>Instrument</strong>{esc(str(p.get('instrument')))}</div>
     <div><strong>Bot ID</strong>{esc(str(p.get('bot_id')))}</div>
     <div><strong>Generated At</strong>{ensure_utc(report.generated_at).strftime('%Y-%m-%d %H:%M:%S UTC')}</div>
-    <div><strong>Confidence</strong>{conf.get('label')} ({int(float(conf.get('score', 0)) * 100)}%)</div>
+    <div><strong>Evidence Strength</strong>{esc(str(conf.get('evidence_strength', conf.get('label'))))}</div>
   </div>
 
   <h2>Incident Summary</h2>
@@ -238,8 +263,8 @@ def render_report_html(report: Report) -> str:
   <div class="box">
     <p><strong>Deviation Point:</strong> {esc(str(rc.get('deviation_point', '')))}</p>
     <p><strong>Likely Root Cause:</strong> {esc(str(rc.get('likely_root_cause', '')))}</p>
-    <p><strong>AI-Assisted Grounded Explanation:</strong> {esc(str(rc.get('ai_explanation', '')))}</p>
-    <p><strong>Confidence Justification:</strong> {esc(str(conf.get('justification', '')))}</p>
+    <p><strong>Diagnostic Explanation:</strong> {esc(str(rc.get('ai_explanation', '')))}</p>
+    <p><strong>Evidence Strength Justification:</strong> {esc(str(conf.get('justification', '')))}</p>
   </div>
 
   <h2>Chronological Event Table</h2>
@@ -260,3 +285,145 @@ def render_report_html(report: Report) -> str:
   <ul style="font-size:12px;color:#475569;">{limitations_html}</ul>
 </body>
 </html>"""
+
+
+def render_report_pdf(report: Report) -> bytes:
+    """Generate a real downloadable PDF forensic report using ReportLab."""
+    p = report.report_payload or {}
+    rc = p.get("root_cause_findings", {})
+    conf = p.get("confidence_explanation", {})
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=32,
+        leftMargin=32,
+        topMargin=32,
+        bottomMargin=32,
+        title=report.title,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "TFTitle",
+        parent=styles["Heading1"],
+        fontSize=15,
+        textColor=colors.HexColor("#0F172A"),
+        spaceAfter=4,
+    )
+    h2_style = ParagraphStyle(
+        "TFH2",
+        parent=styles["Heading2"],
+        fontSize=11,
+        textColor=colors.HexColor("#0369A1"),
+        spaceBefore=10,
+        spaceAfter=4,
+    )
+    body_style = ParagraphStyle(
+        "TFBody",
+        parent=styles["Normal"],
+        fontSize=9,
+        leading=13,
+        textColor=colors.HexColor("#1E293B"),
+    )
+
+    story = [
+        Paragraph(html.escape(report.title), title_style),
+        Paragraph(
+            f"TRACEFORGE AI Forensic Incident Report | Mode: {html.escape(str(p.get('investigation_mode')))} | "
+            f"Generated: {ensure_utc(report.generated_at).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+            body_style,
+        ),
+        Spacer(1, 10),
+    ]
+
+    meta_data = [
+        ["Report ID", report.report_id, "Trace ID", report.trace_id],
+        ["Category", str(p.get("incident_category")), "Severity", str(p.get("severity"))],
+        ["Instrument", str(p.get("instrument")), "Bot ID", str(p.get("bot_id"))],
+        ["Evidence Strength", str(conf.get("evidence_strength", conf.get("label"))), "Review Status", report.human_review_status],
+    ]
+    meta_table = Table(meta_data, colWidths=[95, 165, 95, 165])
+    meta_table.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F1F5F9")),
+            ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F1F5F9")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("PADDING", (0, 0), (-1, -1), 5),
+        ])
+    )
+    story.extend([meta_table, Spacer(1, 8)])
+
+    story.append(Paragraph("Incident Summary", h2_style))
+    story.append(Paragraph(html.escape(str(p.get("incident_summary", ""))), body_style))
+
+    story.append(Paragraph("Expected vs Observed Execution", h2_style))
+    story.append(Paragraph(f"<b>Expected:</b> {html.escape(str(p.get('expected_execution', '')))}", body_style))
+    story.append(Paragraph(f"<b>Observed:</b> {html.escape(str(p.get('actual_execution', '')))}", body_style))
+
+    story.append(Paragraph("Root-Cause Analysis", h2_style))
+    story.append(Paragraph(f"<b>Deviation Point:</b> {html.escape(str(rc.get('deviation_point', '')))}", body_style))
+    story.append(Paragraph(f"<b>Likely Root Cause:</b> {html.escape(str(rc.get('likely_root_cause', '')))}", body_style))
+    story.append(Paragraph(f"<b>Evidence Strength Justification:</b> {html.escape(str(conf.get('justification', '')))}", body_style))
+
+    orders = p.get("order_identifiers", [])
+    if orders:
+        story.append(Paragraph("Order Identifiers", h2_style))
+        ord_rows = [["Order ID", "Side", "Requested", "Filled", "Status"]]
+        for o in orders:
+            ord_rows.append([
+                str(o.get("order_id")),
+                str(o.get("side")),
+                str(o.get("requested_qty")),
+                str(o.get("filled_qty")),
+                str(o.get("status")),
+            ])
+        ot = Table(ord_rows, colWidths=[125, 60, 80, 80, 110])
+        ot.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("PADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(ot)
+
+    story.append(Paragraph("Chronological Event Table", h2_style))
+    ev_rows = [["#", "Event ID", "Event Type", "Status", "Delta", "Order ID"]]
+    for row in p.get("chronological_event_table", []):
+        ev_rows.append([
+            str(row.get("step")),
+            str(row.get("event_id")),
+            str(row.get("event_type")),
+            str(row.get("status")),
+            f"{row.get('elapsed_from_prev_ms')} ms",
+            str(row.get("order_id") or "-"),
+        ])
+    ev_table = Table(ev_rows, colWidths=[22, 85, 130, 70, 55, 100])
+    ev_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+        ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+        ("PADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(ev_table)
+
+    story.append(Paragraph("Supporting Evidence", h2_style))
+    for item in p.get("supporting_evidence", []):
+        story.append(
+            Paragraph(
+                f"<b>[{html.escape(str(item.get('label')))}] {html.escape(str(item.get('title')))}:</b> "
+                f"{html.escape(str(item.get('detail')))}",
+                body_style,
+            )
+        )
+
+    story.append(Paragraph("Recommended Diagnostic Action", h2_style))
+    story.append(Paragraph(html.escape(str(p.get("recommended_diagnostic_action", ""))), body_style))
+
+    story.append(Paragraph("Limitations & Safety Posture", h2_style))
+    for lim in p.get("data_limitations", []):
+        story.append(Paragraph(f"- {html.escape(str(lim))}", body_style))
+
+    doc.build(story)
+    return buffer.getvalue()

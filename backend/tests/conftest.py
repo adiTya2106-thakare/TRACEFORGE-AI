@@ -11,16 +11,19 @@ BACKEND_ROOT = Path(__file__).resolve().parent.parent
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.database import Base, create_db_engine, get_db  # noqa: E402
-from app.main import app  # noqa: E402
+import app.main as app_main  # noqa: E402
+from app.database import create_db_engine, get_db, init_db  # noqa: E402
 
 
 @pytest.fixture()
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
     db_file = tmp_path / "test_traceforge.db"
     test_engine = create_db_engine(f"sqlite:///{db_file.as_posix()}")
-    Base.metadata.create_all(bind=test_engine)
+    init_db(test_engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine, future=True)
+
+    monkeypatch.setattr(app_main, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(app_main, "init_db", lambda: init_db(test_engine))
 
     def override_get_db():
         db = TestingSessionLocal()
@@ -29,8 +32,8 @@ def client(tmp_path):
         finally:
             db.close()
 
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as c:
+    app_main.app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app_main.app) as c:
         yield c
-    app.dependency_overrides.clear()
+    app_main.app.dependency_overrides.clear()
     test_engine.dispose()

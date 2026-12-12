@@ -11,8 +11,10 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.config import SAFETY_POLICY
-from app.models import ExecutionEvent, Trace
+from app.models import ExecutionEvent, SimulatedOrder, Trace, WebhookDelivery
 from app.schemas import EventIngestRequest
+from app.services.settings_service import get_or_create_settings
+from app.services.ws_manager import ws_manager
 
 
 def generate_trace_id() -> str:
@@ -92,23 +94,90 @@ def _find_matching_trace(
         for trace in candidate_traces:
             for ev in trace.events:
                 ev_ts = ensure_utc(ev.event_timestamp)
-                if (
-                    ev.payload_hash == payload_hash
-                    and window_start <= ev_ts <= window_end
-                ):
+                if ev.payload_hash == payload_hash and window_start <= ev_ts <= window_end:
                     return trace, "Correlated via matching SHA-256 payload hash within 180s window"
 
     return None, "Created new unified execution trace"
 
 
+def sync_deliveries_and_orders(db: Session, trace: Trace, events: list[ExecutionEvent]):
+    """Keep WebhookDelivery and SimulatedOrder tables synchronized with trace events."""
+    db.query(WebhookDelivery).filter(WebhookDelivery.trace_id == trace.trace_id).delete()
+    db.query(SimulatedOrder).filter(SimulatedOrder.trace_id == trace.trace_id).delete()
+
+    attempt_num = 0
+    seen_wh_hashes: set[str] = set()
+    orders_map: dict[str, SimulatedOrder] = {}
+
+    for ev in events:
+        payload = ev.sanitized_payload or {}
+        if ev.event_type == "WEBHOOK_RECEIVED":
+            attempt_num += 1
+            is_dup = ev.payload_hash in seen_wh_hashes or ev.status in {"DUPLICATE", "DEDUPLICATED"}
+            seen_wh_hashes.add(ev.payload_hash)
+            db.add(
+                WebhookDelivery(
+                    delivery_id=f"whd_{ev.event_id}",
+                    trace_id=trace.trace_id,
+                    event_id=ev.event_id,
+                    attempt_number=int(ev.correlation_info.get("attempt") or attempt_num),
+                    payload_hash=ev.payload_hash,
+                    ack_latency_ms=payload.get("ack_latency_ms"),
+                    deduplicated=(ev.status == "DEDUPLICATED"),
+                    status=ev.status if not is_dup else ("DEDUPLICATED" if ev.status == "DEDUPLICATED" else "DUPLICATE"),
+                    received_at=ensure_utc(ev.event_timestamp),
+                )
+            )
+
+        if ev.order_id:
+            ord_row = orders_map.get(ev.order_id)
+            if ord_row is None:
+                ord_row = SimulatedOrder(
+                    order_id=ev.order_id,
+                    trace_id=trace.trace_id,
+                    client_order_id=(
+                        payload.get("client_order_id")
+                        or ev.correlation_info.get("client_order_id")
+                    ),
+                    instrument=ev.instrument,
+                    side=str(payload.get("side") or trace.expected_side).upper(),
+                    requested_qty=float(payload.get("qty") or trace.expected_qty),
+                    filled_qty=0.0,
+                    limit_price=payload.get("limit_price") or payload.get("expected_price"),
+                    avg_fill_price=None,
+                    status="SUBMITTED",
+                    created_at=ensure_utc(ev.event_timestamp),
+                )
+                orders_map[ev.order_id] = ord_row
+
+            if ev.event_type == "ORDER_FILLED":
+                ord_row.filled_qty = float(payload.get("filled_qty") or ord_row.requested_qty)
+                ord_row.avg_fill_price = payload.get("avg_price")
+                ord_row.status = "FILLED"
+            elif ev.event_type == "ORDER_PARTIALLY_FILLED":
+                ord_row.filled_qty = float(payload.get("filled_qty") or 0.0)
+                ord_row.avg_fill_price = payload.get("avg_price")
+                ord_row.status = "PARTIALLY_FILLED"
+            elif ev.event_type == "ORDER_REJECTED":
+                ord_row.status = "REJECTED"
+            elif ev.event_type == "ORDER_CANCELLED":
+                ord_row.status = "CANCELLED"
+
+    for ord_row in orders_map.values():
+        db.add(ord_row)
+
+
 def recompute_trace_metrics(db: Session, trace: Trace) -> Trace:
     """Update trace observed quantities, order counts, and overall execution result from events."""
+    settings = get_or_create_settings(db)
     events = (
         db.query(ExecutionEvent)
         .filter(ExecutionEvent.trace_id == trace.trace_id)
         .order_by(ExecutionEvent.event_timestamp.asc(), ExecutionEvent.sequence_index.asc())
         .all()
     )
+
+    sync_deliveries_and_orders(db, trace, events)
 
     submitted_orders: set[str] = set()
     filled_qty = 0.0
@@ -118,13 +187,14 @@ def recompute_trace_metrics(db: Session, trace: Trace) -> Trace:
     has_partial = False
     has_reject = False
     has_signal_error = False
+    has_slippage = False
     duplicate_webhooks = 0
     seen_webhook_hashes: set[str] = set()
 
     for idx, ev in enumerate(events):
         payload = ev.sanitized_payload or {}
         if ev.event_type == "WEBHOOK_RECEIVED":
-            if ev.payload_hash in seen_webhook_hashes or ev.status == "DUPLICATE":
+            if (ev.payload_hash in seen_webhook_hashes or ev.status == "DUPLICATE") and ev.status != "DEDUPLICATED":
                 duplicate_webhooks += 1
             seen_webhook_hashes.add(ev.payload_hash)
 
@@ -140,6 +210,11 @@ def recompute_trace_metrics(db: Session, trace: Trace) -> Trace:
                 filled_qty += float(qty_val)
             if ev.event_type == "ORDER_PARTIALLY_FILLED":
                 has_partial = True
+
+            # Check slippage basis points against settings threshold
+            slippage_bps = payload.get("slippage_bps")
+            if isinstance(slippage_bps, (int, float)) and abs(float(slippage_bps)) >= settings.slippage_warning_bps:
+                has_slippage = True
 
         if ev.event_type == "AUTH_CHECK" and ev.status in {"ERROR", "FAILED"}:
             has_auth_fail = True
@@ -180,6 +255,9 @@ def recompute_trace_metrics(db: Session, trace: Trace) -> Trace:
         trace.status = "OPEN_INCIDENT"
     elif has_reject:
         trace.execution_result = "REJECTED_EXCHANGE"
+        trace.status = "OPEN_INCIDENT"
+    elif has_slippage:
+        trace.execution_result = "UNEXPECTED_SLIPPAGE"
         trace.status = "OPEN_INCIDENT"
     elif has_delay:
         trace.execution_result = "DELAYED_ACK"
@@ -237,19 +315,31 @@ def ingest_event(db: Session, req: EventIngestRequest) -> tuple[Trace, Execution
         db.add(trace)
         db.flush()
 
-    seq = (
+    existing_events = (
         db.query(ExecutionEvent)
         .filter(ExecutionEvent.trace_id == trace.trace_id)
-        .count()
-        + 1
+        .order_by(ExecutionEvent.sequence_index.asc())
+        .all()
     )
+    seq = len(existing_events) + 1
     event_id = req.event_id or generate_event_id()
+
+    # Determine branching path automatically if retry/duplicate order arrives
+    branch_id = req.branch_id or "main"
+    if branch_id == "main":
+        if req.status.upper() == "DUPLICATE":
+            branch_id = "retry-branch-1"
+        elif req.order_id:
+            existing_oids = [e.order_id for e in existing_events if e.order_id]
+            if existing_oids and req.order_id != existing_oids[0]:
+                branch_id = "retry-branch-1"
 
     ev = ExecutionEvent(
         trace_id=trace.trace_id,
         event_id=event_id,
         event_type=req.event_type,
         sequence_index=seq,
+        branch_id=branch_id,
         bot_id=req.bot_id,
         instrument=req.instrument,
         order_id=req.order_id,
@@ -271,4 +361,17 @@ def ingest_event(db: Session, req: EventIngestRequest) -> tuple[Trace, Execution
     db.commit()
     db.refresh(trace)
     db.refresh(ev)
+
+    ws_manager.broadcast_sync({
+        "type": "EVENT_INGESTED",
+        "trace_id": trace.trace_id,
+        "event_id": ev.event_id,
+        "event_type": ev.event_type,
+        "instrument": ev.instrument,
+        "bot_id": ev.bot_id,
+        "status": ev.status,
+        "execution_result": trace.execution_result,
+        "timestamp": ensure_utc(ev.event_timestamp).isoformat(),
+    })
+
     return trace, ev, False, reason

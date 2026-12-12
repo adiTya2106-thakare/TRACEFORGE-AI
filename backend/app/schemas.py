@@ -12,6 +12,7 @@ FaultDomain = Literal[
     "EXCHANGE",
     "LIQUIDITY",
     "DUPLICATE_EXECUTION",
+    "SLIPPAGE",
     "UNKNOWN",
     "NO_INCIDENT",
 ]
@@ -40,6 +41,7 @@ class EventIngestRequest(BaseModel):
     expected_side: Optional[str] = Field(default="BUY", max_length=16)
     expected_qty: Optional[float] = Field(default=1.0, ge=0.0)
     order_id: Optional[str] = Field(default=None, max_length=64)
+    branch_id: Optional[str] = Field(default="main", max_length=64)
     event_timestamp: Optional[datetime] = None
     timestamp_precision: str = Field(default="millisecond", max_length=32)
     is_simulated_timestamp: bool = True
@@ -59,6 +61,7 @@ class ExecutionEventOut(BaseModel):
     event_id: str
     event_type: str
     sequence_index: int
+    branch_id: str = "main"
     bot_id: str
     instrument: str
     order_id: Optional[str] = None
@@ -72,6 +75,36 @@ class ExecutionEventOut(BaseModel):
     correlation_info: dict[str, Any]
     related_event_ids: list[str]
     evidence_summary: str
+
+
+class WebhookDeliveryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    delivery_id: str
+    trace_id: str
+    event_id: str
+    attempt_number: int
+    payload_hash: str
+    ack_latency_ms: Optional[float] = None
+    deduplicated: bool
+    status: str
+    received_at: datetime
+
+
+class SimulatedOrderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    order_id: str
+    trace_id: str
+    client_order_id: Optional[str] = None
+    instrument: str
+    side: str
+    requested_qty: float
+    filled_qty: float
+    limit_price: Optional[float] = None
+    avg_fill_price: Optional[float] = None
+    status: str
+    created_at: datetime
 
 
 class EvidenceItem(BaseModel):
@@ -90,6 +123,7 @@ class InvestigationOut(BaseModel):
     trace_id: str
     incident_id: Optional[str] = None
     fault_domain: str
+    investigation_mode: str = "DETERMINISTIC_RULES_ONLY"
     what_happened: str
     expected_behavior: str
     actual_behavior: str
@@ -97,6 +131,11 @@ class InvestigationOut(BaseModel):
     deviation_event_id: Optional[str] = None
     likely_root_cause: str
     evidence_items: list[dict[str, Any]]
+    supporting_event_ids: list[str] = Field(default_factory=list)
+    alternative_explanations: list[str] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
+    evidence_strength: str = "MODERATE"
+    evidence_strength_criteria: list[str] = Field(default_factory=list)
     confidence_score: float
     confidence_label: str
     confidence_justification: str
@@ -154,6 +193,8 @@ class TraceSummaryOut(BaseModel):
 
 class TraceDetailOut(TraceSummaryOut):
     events: list[ExecutionEventOut] = Field(default_factory=list)
+    webhook_deliveries: list[WebhookDeliveryOut] = Field(default_factory=list)
+    simulated_orders: list[SimulatedOrderOut] = Field(default_factory=list)
     incidents: list[IncidentOut] = Field(default_factory=list)
     latest_investigation: Optional[InvestigationOut] = None
 
@@ -178,6 +219,7 @@ class TimelineEventNode(BaseModel):
     event_id: str
     event_type: str
     sequence_index: int
+    branch_id: str = "main"
     source: str
     status: str
     event_timestamp: datetime
@@ -210,6 +252,8 @@ class TimelineOut(BaseModel):
     execution_result: str
     total_events: int
     total_duration_ms: Optional[float] = None
+    has_branching: bool = False
+    branches: list[str] = Field(default_factory=lambda: ["main"])
     first_deviation_event_id: Optional[str] = None
     warnings: list[TimelineWarning] = Field(default_factory=list)
     events: list[TimelineEventNode] = Field(default_factory=list)
@@ -227,6 +271,8 @@ class ReplayOut(BaseModel):
     counterfactual_events: list[dict[str, Any]]
     simulated_orderbook: dict[str, Any]
     outcome_comparison: dict[str, Any]
+    assumptions: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
     disclaimer: str
 
 
@@ -243,6 +289,8 @@ class PatternOut(BaseModel):
     severity: str
     recommendation: str
     evidence_note: str
+    first_observed_at: Optional[datetime] = None
+    most_recent_at: Optional[datetime] = None
     updated_at: datetime
 
 
@@ -287,3 +335,54 @@ class DashboardSummaryOut(BaseModel):
 
 class HumanReviewUpdateRequest(BaseModel):
     human_review_status: Literal["PENDING_REVIEW", "APPROVED", "DISMISSED"]
+
+
+class CustomSimulationRequest(BaseModel):
+    instrument: str = Field(default="BTC-PERP", pattern="^(BTC-PERP|ETH-PERP|SOL-PERP|BTC-OPT-SIM)$")
+    side: Literal["BUY", "SELL"] = "BUY"
+    intended_qty: float = Field(default=2.0, gt=0.0, le=1000.0)
+    webhook_deliveries: int = Field(default=2, ge=1, le=5)
+    ack_delay_ms: int = Field(default=2600, ge=50, le=30000)
+    retry_interval_ms: int = Field(default=3200, ge=50, le=30000)
+    auth_valid: bool = True
+    rate_limit_hit: bool = False
+    liquidity_profile: Literal["DEEP", "THIN", "SLIPPAGE_SHOCK"] = "DEEP"
+    idempotency_enabled: bool = False
+    idempotency_window_sec: int = Field(default=30, ge=1, le=3600)
+    bot_id: str = Field(default="bot_sim_lab_01", min_length=2, max_length=64)
+
+
+class CustomSimulationResponseOut(BaseModel):
+    trace: TraceDetailOut
+    investigation: InvestigationOut
+    replay: ReplayOut
+    simulation_summary: str
+
+
+class AppSettingsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    investigation_mode: str
+    idempotency_window_sec: int
+    latency_warning_threshold_ms: int
+    slippage_warning_bps: float
+    judge_demo_mode: bool
+    llm_adapter_available: bool = False
+    gemini_configured: bool = False
+    gemini_model: str = "gemini-3.5-flash-lite"
+    updated_at: datetime
+
+
+class AppSettingsUpdate(BaseModel):
+    investigation_mode: Optional[
+        Literal[
+            "DETERMINISTIC_RULES_ONLY",
+            "DETERMINISTIC_FALLBACK",
+            "GEMINI_EVIDENCE_GROUNDED",
+            "EVIDENCE_CONSTRAINED_AI",
+        ]
+    ] = None
+    idempotency_window_sec: Optional[int] = Field(default=None, ge=1, le=3600)
+    latency_warning_threshold_ms: Optional[int] = Field(default=None, ge=100, le=60000)
+    slippage_warning_bps: Optional[float] = Field(default=None, ge=1.0, le=1000.0)
+    judge_demo_mode: Optional[bool] = None
