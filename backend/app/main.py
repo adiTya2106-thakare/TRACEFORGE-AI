@@ -21,6 +21,7 @@ from app.database import SessionLocal, init_db
 from app.routers import (
     adapters,
     dashboard,
+    delta_guard,
     demo,
     health,
     incidents,
@@ -112,6 +113,7 @@ app.include_router(simulations.router)
 app.include_router(settings.router)
 app.include_router(adapters.router)
 app.include_router(demo.router)
+app.include_router(delta_guard.router)
 
 
 @app.websocket("/ws/events")

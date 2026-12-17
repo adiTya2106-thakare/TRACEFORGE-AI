@@ -523,3 +523,67 @@ export interface AppSettings {
   gemini_model: string;
   updated_at: string;
 }
+
+export interface SignalGuardResponse {
+  trace_id: string;
+  decision: "ALLOW" | "RESIZE" | "BLOCK";
+  reason_code: string;
+  rule_summary: string;
+  ai_explanation: string;
+  ai_mode: string;
+  requested_size: number;
+  recommended_size: number;
+  protected_notional_usd: number;
+  market_context: {
+    symbol: string;
+    is_live: boolean;
+    source_label: string;
+    last_price: number;
+    best_bid: number;
+    best_ask: number;
+    spread: number;
+    spread_bps: number;
+    sweep: {
+      book_levels_used: number;
+      best_quote: number;
+      available_book_size: number;
+      estimated_vwap: number;
+      estimated_slippage_bps: number;
+      max_size_within_tolerance: number;
+    };
+  };
+  hedge_suggestion: {
+    action: string;
+    remaining_qty: number;
+    hedge_side: string;
+  } | null;
+  delta_order_preview: Record<string, unknown>;
+}
+
+export interface DeltaValueResponse {
+  methodology_note: string;
+  live_btc_reference_price: number;
+  total_traces_monitored: number;
+  total_incidents_diagnosed: number;
+  excess_units_detected_or_blocked: number;
+  protected_notional_usd: number;
+  duplicate_orders_flagged_or_blocked: number;
+  thin_book_resizes: number;
+  auth_and_ratelimit_diagnostics: number;
+  estimated_slippage_cost_avoided_usd: number;
+  delta_value_pillars: Array<{ title: string; impact: string }>;
+}
+
+export interface DeltaAccountSnapshot {
+  authenticated: boolean;
+  environment: string;
+  base_url: string;
+  key_prefix?: string;
+  latency_ms?: number;
+  balances: Array<{ asset: unknown; balance: unknown; available_balance: unknown }>;
+  positions: Array<Record<string, unknown>>;
+  recent_orders: Array<Record<string, unknown>>;
+  recent_fills: Array<Record<string, unknown>>;
+  synced_trace_ids: string[];
+  error: string | null;
+}

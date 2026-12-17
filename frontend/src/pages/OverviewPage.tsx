@@ -27,6 +27,7 @@ import {
 } from "recharts";
 import {
   fetchDashboardSummary,
+  fetchDeltaValueCase,
   fetchMarketSnapshot,
   loadDemoScenarios,
   resetDemoScenarios,
@@ -36,7 +37,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/EmptyState";
 import { MetricCard } from "../components/MetricCard";
 import { StatusBadge } from "../components/StatusBadge";
 import { useTraceContext } from "../context/TraceContext";
-import type { DashboardSummary, MarketSnapshotResponse } from "../types";
+import type { DashboardSummary, DeltaValueResponse, MarketSnapshotResponse } from "../types";
 
 const CHART_COLORS = ["#243D32", "#B85436", "#C27D1A", "#68766D", "#3B6251"];
 
@@ -45,6 +46,7 @@ export const OverviewPage: React.FC = () => {
   const { setSelectedTraceId, health, liveTickers, refreshChrome } = useTraceContext();
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [btcSnap, setBtcSnap] = useState<MarketSnapshotResponse | null>(null);
+  const [deltaValue, setDeltaValue] = useState<DeltaValueResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -55,12 +57,14 @@ export const OverviewPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [summary, market] = await Promise.all([
+      const [summary, market, dv] = await Promise.all([
         fetchDashboardSummary(),
         fetchMarketSnapshot("BTCUSD", false).catch(() => null),
+        fetchDeltaValueCase().catch(() => null),
       ]);
       setData(summary);
       setBtcSnap(market);
+      setDeltaValue(dv);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load dashboard telemetry");
     } finally {
@@ -531,6 +535,82 @@ export const OverviewPage: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* Value for Delta Exchange Impact Card */}
+          {deltaValue && (
+            <div className="rounded-2xl border border-[#243D32]/25 bg-[#E8DFCD]/70 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B85436]">
+                    Value for Delta Exchange AlgoHub
+                  </div>
+                  <h3 className="mt-0.5 font-display text-xl font-bold text-[#172B23]">
+                    Quantified Exposure &amp; Retention Impact
+                  </h3>
+                  <p className="text-xs text-[#68766D]">{deltaValue.methodology_note}</p>
+                </div>
+                <Link
+                  to="/app/guard"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#243D32] px-4 py-2 text-xs font-semibold text-[#D8F36A] hover:bg-[#172B23]"
+                >
+                  Open Live Signal Guard <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 font-mono">
+                <div className="rounded-xl border border-[#D9DCD2] bg-white p-3.5">
+                  <div className="text-[10px] uppercase text-[#68766D]">
+                    Protected Notional Exposure
+                  </div>
+                  <div className="mt-1 text-xl font-bold text-[#243D32]">
+                    ${deltaValue.protected_notional_usd.toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-[#68766D]">
+                    {deltaValue.excess_units_detected_or_blocked} units @ $
+                    {deltaValue.live_btc_reference_price.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#D9DCD2] bg-white p-3.5">
+                  <div className="text-[10px] uppercase text-[#68766D]">
+                    Duplicate Orders Caught
+                  </div>
+                  <div className="mt-1 text-xl font-bold text-[#B85436]">
+                    {deltaValue.duplicate_orders_flagged_or_blocked}
+                  </div>
+                  <div className="text-[11px] text-[#68766D]">Phantom fills prevented/flagged</div>
+                </div>
+                <div className="rounded-xl border border-[#D9DCD2] bg-white p-3.5">
+                  <div className="text-[10px] uppercase text-[#68766D]">
+                    Auth &amp; 429 Diagnosed
+                  </div>
+                  <div className="mt-1 text-xl font-bold text-[#172B23]">
+                    {deltaValue.auth_and_ratelimit_diagnostics}
+                  </div>
+                  <div className="text-[11px] text-[#68766D]">Faster TradingView onboarding</div>
+                </div>
+                <div className="rounded-xl border border-[#D9DCD2] bg-white p-3.5">
+                  <div className="text-[10px] uppercase text-[#68766D]">
+                    Slippage / Fee Buffer
+                  </div>
+                  <div className="mt-1 text-xl font-bold text-[#243D32]">
+                    ${deltaValue.estimated_slippage_cost_avoided_usd.toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-[#68766D]">
+                    Thin-book resizes: {deltaValue.thin_book_resizes}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {deltaValue.delta_value_pillars.map((pil) => (
+                  <div key={pil.title} className="rounded-xl border border-[#D9DCD2] bg-white p-3.5">
+                    <div className="font-display text-sm font-bold text-[#243D32]">{pil.title}</div>
+                    <p className="mt-1 text-xs leading-relaxed text-[#68766D]">{pil.impact}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Recent Activity Table */}
           <div className="rounded-2xl border border-[#D9DCD2] bg-white overflow-hidden">

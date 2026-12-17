@@ -424,7 +424,7 @@ def investigate_trace(db: Session, trace_id: str, *, use_ai: bool = True) -> Opt
         fault_domain = "LIQUIDITY"
         severity = "MEDIUM"
         incident_title = f"Partial Fill / Thin Book Liquidity on {trace.instrument}"
-        pf = partial_fills[0] if partial_fills else fills[0]
+        pf = partial_fills[0] if partial_fills else (fills[0] if fills else events[-1])
         supporting_event_ids.append(pf.event_id)
         remaining = round(max(trace.expected_qty - trace.observed_qty, 0.0), 6)
         what_happened = (

@@ -4,6 +4,8 @@ import type {
   CustomSimulationRequest,
   CustomSimulationResponse,
   DashboardSummary,
+  DeltaAccountSnapshot,
+  DeltaValueResponse,
   HealthResponse,
   Incident,
   IntegrationsStatusResponse,
@@ -15,6 +17,7 @@ import type {
   ReplayResponse,
   ReportDetail,
   ReportSummary,
+  SignalGuardResponse,
   TimelineResponse,
   TraceDetail,
   TradingViewStatusResponse,
@@ -253,5 +256,41 @@ export async function fetchIntegrationsStatus(): Promise<IntegrationsStatusRespo
 
 export async function testIntegrationConnection(integrationId: string) {
   const { data } = await api.post(`/integrations/${integrationId}/test`);
+  return data;
+}
+
+export async function evaluateSignalGuard(payload: {
+  symbol: string;
+  side: "BUY" | "SELL";
+  order_size: number;
+  slippage_tolerance_bps: number;
+  duplicate_window_sec: number;
+  webhook_attempt: number;
+  strategy_name?: string;
+  use_live_delta_book?: boolean;
+}): Promise<SignalGuardResponse> {
+  const { data } = await api.post<SignalGuardResponse>("/guard/evaluate", payload);
+  return data;
+}
+
+export async function fetchDeltaValueCase(): Promise<DeltaValueResponse> {
+  const { data } = await api.get<DeltaValueResponse>("/dashboard/delta-value");
+  return data;
+}
+
+export async function fetchDeltaAccountSummary(environment = "india_prod"): Promise<DeltaAccountSnapshot> {
+  const { data } = await api.get<DeltaAccountSnapshot>("/delta/account/summary", {
+    params: { environment },
+  });
+  return data;
+}
+
+export async function testDeltaAccountConnection(payload: {
+  api_key?: string;
+  api_secret?: string;
+  environment: "india_prod" | "india_testnet";
+  sync_traces: boolean;
+}): Promise<DeltaAccountSnapshot> {
+  const { data } = await api.post<DeltaAccountSnapshot>("/delta/account/test", payload);
   return data;
 }

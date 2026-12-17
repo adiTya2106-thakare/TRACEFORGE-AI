@@ -605,11 +605,17 @@ async def test_delta_ws_connection(db: Session) -> dict[str, Any]:
                 })
             )
             received = []
-            for _ in range(3):
+            ticker_msg = None
+            for _ in range(8):
                 raw = await asyncio.wait_for(ws.recv(), timeout=6)
-                received.append(json.loads(raw))
+                parsed = json.loads(raw)
+                received.append(parsed)
+                if parsed.get("type") == "v2/ticker" and parsed.get("symbol"):
+                    ticker_msg = parsed
+                    break
+            if ticker_msg is None:
+                ticker_msg = received[-1]
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        ticker_msg = next((m for m in received if m.get("type") == "v2/ticker"), received[-1])
         log_integration_event(
             db,
             integration_name="delta_ws",

@@ -14,6 +14,7 @@ import { ScenarioLabPage } from "../pages/ScenarioLabPage";
 import { ReportsPage } from "../pages/ReportsPage";
 import { MarketsPage } from "../pages/MarketsPage";
 import { IntegrationsPage } from "../pages/IntegrationsPage";
+import { SignalGuardPage } from "../pages/SignalGuardPage";
 
 vi.mock("../api/client");
 
@@ -427,6 +428,30 @@ describe("TRACEFORGE AI Redesigned Forensic Studio", () => {
       last_received_alert: null,
       history: [],
     });
+    vi.mocked(apiClient.fetchDeltaAccountSummary).mockResolvedValue({
+      authenticated: false,
+      environment: "india_prod",
+      base_url: "https://api.india.delta.exchange",
+      balances: [],
+      positions: [],
+      recent_orders: [],
+      recent_fills: [],
+      synced_trace_ids: [],
+      error: "No Delta API key configured.",
+    });
+    vi.mocked(apiClient.fetchDeltaValueCase).mockResolvedValue({
+      methodology_note: "Scenario-derived value model",
+      live_btc_reference_price: 50000,
+      total_traces_monitored: 9,
+      total_incidents_diagnosed: 7,
+      excess_units_detected_or_blocked: 4,
+      protected_notional_usd: 200000,
+      duplicate_orders_flagged_or_blocked: 2,
+      thin_book_resizes: 1,
+      auth_and_ratelimit_diagnostics: 2,
+      estimated_slippage_cost_avoided_usd: 160,
+      delta_value_pillars: [],
+    });
   });
 
   it("renders the editorial LandingPage with launch actions and interactive signal preview", () => {
@@ -440,7 +465,8 @@ describe("TRACEFORGE AI Redesigned Forensic Studio", () => {
 
     expect(screen.getByText(/Every trade has a story\./i)).toBeInTheDocument();
     expect(screen.getByText(/Launch Intelligence Studio/i)).toBeInTheDocument();
-    expect(screen.getByText(/Launch Judge Demo/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pre-Trade Signal Guard/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Judge Demo/i).length).toBeGreaterThan(0);
   });
 
   it("navigates from InvestigationsListPage and inspects evidence on InvestigationDetailPage", async () => {
@@ -603,6 +629,57 @@ describe("TRACEFORGE AI Redesigned Forensic Studio", () => {
         "href",
         "/api/reports/trc_delta_phantom01/export?format=pdf"
       );
+    });
+  });
+
+  it("evaluates live Delta L2 Signal Guard decision on SignalGuardPage", async () => {
+    vi.mocked(apiClient.evaluateSignalGuard).mockResolvedValue({
+      trace_id: "trc_delta_guard_7788",
+      decision: "BLOCK",
+      reason_code: "DUPLICATE_WEBHOOK_SUPPRESSED",
+      rule_summary: "BLOCKED duplicate webhook retry within 30s.",
+      ai_explanation: "Gemini live rationale: blocked duplicate order.",
+      ai_mode: "GEMINI_EVIDENCE_GROUNDED",
+      requested_size: 2,
+      recommended_size: 0,
+      protected_notional_usd: 95000,
+      market_context: {
+        symbol: "BTCUSD",
+        is_live: true,
+        source_label: "Delta Exchange India Public REST",
+        last_price: 47500,
+        best_bid: 47499,
+        best_ask: 47501,
+        spread: 2,
+        spread_bps: 0.42,
+        sweep: {
+          book_levels_used: 5,
+          best_quote: 47501,
+          available_book_size: 100,
+          estimated_vwap: 47501,
+          estimated_slippage_bps: 0.2,
+          max_size_within_tolerance: 100,
+        },
+      },
+      hedge_suggestion: null,
+      delta_order_preview: { executed_live: false },
+    });
+
+    render(
+      <TraceProvider>
+        <MemoryRouter>
+          <SignalGuardPage />
+        </MemoryRouter>
+      </TraceProvider>
+    );
+
+    const evalBtn = screen.getByRole("button", { name: /Evaluate Signal on Live Delta L2/i });
+    fireEvent.submit(evalBtn.closest("form")!);
+
+    await waitFor(() => {
+      expect(apiClient.evaluateSignalGuard).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/DUPLICATE_WEBHOOK_SUPPRESSED/i)).toBeInTheDocument();
+      expect(screen.getByText("trc_delta_guard_7788")).toBeInTheDocument();
     });
   });
 });

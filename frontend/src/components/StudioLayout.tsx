@@ -62,6 +62,7 @@ export const StudioLayout: React.FC = () => {
       items: [
         { to: "/app", label: "Overview", icon: LayoutDashboard, end: true },
         { to: "/app/markets", label: "Live Markets", icon: CandlestickChart },
+        { to: "/app/guard", label: "Signal Guard", icon: ShieldCheck },
         { to: "/app/demo", label: "Judge Demo", icon: Award },
       ],
     },

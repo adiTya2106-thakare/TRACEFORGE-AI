@@ -14,6 +14,7 @@ import { ReplayLabPage } from "./pages/ReplayLabPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { ScenarioLabPage } from "./pages/ScenarioLabPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SignalGuardPage } from "./pages/SignalGuardPage";
 import { TimelineExplorerPage } from "./pages/TimelineExplorerPage";
 import { TraceDetailPage } from "./pages/TraceDetailPage";
 import { TracesPage } from "./pages/TracesPage";
@@ -28,6 +29,7 @@ export const App: React.FC = () => {
           <Route path="/app" element={<StudioLayout />}>
             <Route index element={<OverviewPage />} />
             <Route path="markets" element={<MarketsPage />} />
+            <Route path="guard" element={<SignalGuardPage />} />
             <Route path="traces" element={<TracesPage />} />
             <Route path="traces/:traceId" element={<TraceDetailPage />} />
             <Route path="investigations" element={<InvestigationsListPage />} />

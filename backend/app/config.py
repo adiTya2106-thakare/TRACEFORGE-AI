@@ -103,6 +103,18 @@ def get_tradingview_webhook_secret() -> str:
     return (os.getenv("TRADINGVIEW_WEBHOOK_SECRET") or "").strip()
 
 
+def get_delta_api_credentials() -> tuple[str, str, str]:
+    """Read optional Delta Exchange API credentials (env-only; never persisted to DB or logged)."""
+    _reload_env_if_present()
+    key = (os.getenv("DELTA_API_KEY") or os.getenv("DELTA_TESTNET_API_KEY") or "").strip()
+    secret = (os.getenv("DELTA_API_SECRET") or os.getenv("DELTA_TESTNET_API_SECRET") or "").strip()
+    default_url = DELTA_INDIA_TESTNET_REST_URL if (
+        os.getenv("DELTA_TESTNET_API_KEY") and not os.getenv("DELTA_API_KEY")
+    ) else DELTA_INDIA_REST_URL
+    base_url = (os.getenv("DELTA_API_BASE_URL") or default_url).strip().rstrip("/")
+    return key, secret, base_url
+
+
 def is_delta_testnet_configured() -> bool:
     _reload_env_if_present()
     return bool(

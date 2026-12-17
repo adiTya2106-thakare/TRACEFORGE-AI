@@ -159,11 +159,18 @@ export const LandingPage: React.FC = () => {
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
-                to="/app/demo"
+                to="/app/guard"
                 className="inline-flex items-center gap-2 rounded-xl border border-[#243D32] bg-white px-5 py-3 text-sm font-semibold text-[#243D32] hover:bg-[#E8DFCD]"
               >
+                <ShieldCheck className="h-4 w-4 text-[#243D32]" />
+                Pre-Trade Signal Guard
+              </Link>
+              <Link
+                to="/app/demo"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#D9DCD2] bg-[#F4F1E8] px-4 py-3 text-sm font-semibold text-[#243D32] hover:bg-[#E8DFCD]"
+              >
                 <Award className="h-4 w-4 text-[#B85436]" />
-                Launch Judge Demo
+                Judge Demo
               </Link>
               <Link
                 to="/app/markets"
