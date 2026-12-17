@@ -6,10 +6,10 @@
 ---
 
 ## Live Links & Repository
-- **Live Web App (Vercel):** `https://traceforge-ai-one.vercel.app/`
-- **Live API & Swagger Docs (Render):** `https://traceforge-ai-api.onrender.com/docs`
+- **Live Web App (Open Here — Public):** [https://traceforge-ai-one.vercel.app/](https://traceforge-ai-one.vercel.app/)
+- **Live API & Swagger Docs (Render):** [https://traceforge-ai-api.onrender.com/docs](https://traceforge-ai-api.onrender.com/docs)
 - **TradingView Webhook Endpoint:** `https://traceforge-ai-api.onrender.com/api/webhooks/tradingview`
-- **GitHub Repository:** `https://github.com/adiTya2106-thakare/TRACEFORGE-AI`
+- **GitHub Repository:** [https://github.com/adiTya2106-thakare/TRACEFORGE-AI](https://github.com/adiTya2106-thakare/TRACEFORGE-AI)
 
 ---
 
